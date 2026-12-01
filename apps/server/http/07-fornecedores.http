@@ -1,0 +1,99 @@
+# =============================================================================
+#  FORNECEDORES  —  /fornecedores
+# =============================================================================
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+#  O id do fornecedor é UUID. Troque @fornecedorId pelo id retornado no "Criar".
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2MDE5MDUsImV4cCI6MTc5MjY4ODMwNX0.t5opv-z9zfg4leKBT7PlkcOXjHsoiEmIMXzVl4_4BA4
+@fornecedorId = ddfb12b1-8243-4a7f-81b0-94bcd9fcdbf7
+
+
+### Criar fornecedor
+# POST /fornecedores — cadastra um novo fornecedor.
+#
+# Body:
+#   nomeFantasia        string  obrigatório  2 a 150 caracteres
+#   cnpj                string  opcional     CNPJ válido, com ou sem máscara (único)
+#   telefone            string  opcional     máx. 20
+#   email               string  opcional     e-mail válido, máx. 180
+#   contatoResponsavel  string  opcional     máx. 120
+#   observacoes         string  opcional
+#   logradouro          string  opcional     máx. 150
+#   numero              string  opcional     máx. 20
+#   complemento         string  opcional     máx. 100
+#   bairro              string  opcional     máx. 100
+#   cidade              string  opcional     máx. 100
+#   estado              string  opcional     máx. 50
+#   cep                 string  opcional     máx. 10
+#
+# Respostas: 201 criado | 400 validação (ex.: CNPJ inválido) | 409 CNPJ já cadastrado
+POST {{baseUrl}}/fornecedores
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "nomeFantasia": "Distribuidora Peças Tech",
+    "cnpj": "11.222.333/0001-81",
+    "telefone": "(11) 4002-8922",
+    "email": "vendas@pecastech.com",
+    "contatoResponsavel": "Carlos Lima",
+    "cidade": "São Paulo",
+    "estado": "SP"
+}
+
+
+### Listar fornecedores
+# GET /fornecedores — lista paginada.
+#
+# Query:
+#   pagina  int     opcional  padrão 1
+#   limite  int     opcional  padrão 20, máx. 100
+#   busca   string  opcional  procura em nome fantasia, e-mail, contato e CNPJ
+#   ativo   bool    opcional  "true" | "false"
+GET {{baseUrl}}/fornecedores?pagina=1&limite=10&ativo=true&busca=tech
+Authorization: Bearer {{token}}
+
+
+### Buscar fornecedor por id
+# GET /fornecedores/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 200 ok | 404 não encontrado
+GET {{baseUrl}}/fornecedores/{{fornecedorId}}
+Authorization: Bearer {{token}}
+
+
+### Atualizar fornecedor
+# PATCH /fornecedores/:id — atualização parcial (envie ao menos um campo).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (todos opcionais):
+#   qualquer campo do "Criar fornecedor" (mesmas regras)
+#   ativo  bool  ativa/inativa o fornecedor
+#
+# Respostas: 200 ok | 400 validação | 404 não encontrado | 409 CNPJ já cadastrado
+PATCH {{baseUrl}}/fornecedores/{{fornecedorId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "telefone": "(11) 3333-4444",
+    "observacoes": "Entrega em até 2 dias úteis"
+}
+
+
+### Excluir fornecedor
+# DELETE /fornecedores/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 204 excluído | 404 não encontrado | 409 fornecedor em uso (peças, produtos ou movimentações)
+DELETE {{baseUrl}}/fornecedores/{{fornecedorId}}
+Authorization: Bearer {{token}}

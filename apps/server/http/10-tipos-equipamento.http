@@ -1,0 +1,43 @@
+# =============================================================================
+#  TIPOS DE EQUIPAMENTO  —  /tipos-equipamento
+# =============================================================================
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+
+@baseUrl = http://localhost:3333
+
+
+### Listar tipos de equipamento
+# GET /tipos-equipamento — lista paginada, ordenada por descricao.
+#
+# Query:
+#   pagina  int     opcional  padrão 1
+#   limite  int     opcional  padrão 20, máx. 100
+#   busca   string  opcional  filtra pela descrição (contém, sem diferenciar maiúsculas)
+#
+# Respostas: 200 { itens, total, pagina, limite } | 400 validação | 401 | 403
+GET {{baseUrl}}/tipos-equipamento?pagina=1&limite=20&busca=celular
+Authorization: Bearer {{token}}
+
+
+### Criar tipo de equipamento
+# POST /tipos-equipamento — descricao obrigatória, 2 a 100 caracteres após trim.
+#
+# Respostas: 201 { tipoEquipamento } | 400 validação | 401 | 403 | 409 descrição já existe
+POST {{baseUrl}}/tipos-equipamento
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "descricao": "Smartphone"
+}
+
+
+### Tentar criar descrição duplicada
+# Envie uma descrição já cadastrada; a resposta esperada é 409.
+POST {{baseUrl}}/tipos-equipamento
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "descricao": "Smartphone"
+}

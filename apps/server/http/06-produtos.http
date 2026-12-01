@@ -1,0 +1,119 @@
+# =============================================================================
+#  PRODUTOS  —  /produtos
+# =============================================================================
+#  Catálogo de produtos para venda. O estoque NÃO é informado aqui
+#  (é movimentado pelas vendas / movimentações de estoque).
+#
+#  Todas as rotas exigem token (perfis Admin ou Tecnico). O id do produto é UUID.
+#  Troque @produtoId pelo id retornado no "Criar".
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2ODE2NDgsImV4cCI6MTc5Mjc2ODA0OH0.oOlmg48ebNIbYAqu-bDgoN2Zq3jobmtCFTTyo645a1w
+@produtoId = 7739dc04-1e5a-411e-98a0-46d92d892c9a
+@fornecedorId = f642900d-eb6e-4725-83c2-b018146005ab
+
+
+### Criar produto
+# POST /produtos — cadastra um novo produto.
+#
+# Body:
+#   nome           string  obrigatório  3 a 150 caracteres
+#   cod            string  opcional     1 a 50 (único, sem diferenciar maiúsculas); omitido → próximo PRO-000000
+#   desc           string  opcional
+#   categoria      string  opcional     máx. 100
+#   fornecedorId   uuid    opcional     fornecedor existente
+#   precoCusto     number  opcional     >= 0
+#   precoVenda     number  opcional     >= 0
+#   estoqueMinimo  int     opcional     >= 0
+#   localizacao    string  opcional     máx. 80
+#   estoqueInicial    int     opcional     0 a 100000; > 0 gera a movimentação "Estoque inicial"
+#
+# Respostas: 201 criado | 404 fornecedor não encontrado | 409 produto já existe
+POST {{baseUrl}}/produtos
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "cod": "CAPA-S21",
+    "nome": "Capa Silicone Galaxy S21",
+    "categoria": "Acessórios",
+    "precoCusto": 15.00,
+    "precoVenda": 39.90,
+    "estoqueMinimo": 5,
+    "localizacao": "Vitrine 1"
+}
+
+
+### Listar produtos
+# GET /produtos — lista paginada.
+#
+# Query:
+#   pagina        int     opcional  padrão 1
+#   limite        int     opcional  padrão 20, máx. 100
+#   busca         string  opcional  procura em nome, código e categoria
+#   ativo         bool    opcional  "true" | "false"
+#   fornecedorId  uuid    opcional  filtra pelo fornecedor
+#   situacaoEstoque  string opcional  normal | baixo | sem_estoque (várias separadas por vírgula)
+#   ordem         string  opcional  nome_asc (padrão) | nome_desc | codigo_asc | codigo_desc | estoque_asc | estoque_desc
+#   categoria     string  opcional  filtra pela categoria (exata, sem diferenciar maiúsculas)
+GET {{baseUrl}}/produtos?pagina=1&limite=10&ativo=true&busca=capa
+Authorization: Bearer {{token}}
+
+
+### Buscar produto por id
+# GET /produtos/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 200 ok | 404 não encontrado
+GET {{baseUrl}}/produtos/{{produtoId}}
+Authorization: Bearer {{token}}
+
+
+### Atualizar produto
+# PATCH /produtos/:id — atualização parcial (envie ao menos um campo).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (todos opcionais):
+#   qualquer campo do "Criar produto" (mesmas regras)
+#   ativo  bool  ativa/inativa o produto
+#
+# Respostas: 200 ok | 404 produto ou fornecedor não encontrado | 409 já existe
+PATCH {{baseUrl}}/produtos/{{produtoId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "precoVenda": 44.90,
+    "estoqueMinimo": 3,
+    "fornecedorId": "{{fornecedorId}}"
+}
+
+
+### Excluir produto
+# DELETE /produtos/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 204 excluído | 404 não encontrado | 409 produto em uso
+DELETE {{baseUrl}}/produtos/{{produtoId}}
+Authorization: Bearer {{token}}
+
+
+### Resumo do estoque (produtos)
+# GET /produtos/resumo — indicadores dos itens ATIVOS (uma consulta agregada).
+#   total, disponiveis (saldo > 0), semEstoque (saldo 0), estoqueBaixo (0 < saldo <= mínimo, mínimo > 0),
+#   unidades, custoTotal (saldo × custo), itensSemCusto, valorVenda (saldo × preço > 0), itensSemPreco
+GET {{baseUrl}}/produtos/resumo
+Authorization: Bearer {{token}}
+
+
+### Próximo código sugerido
+# GET /produtos/proximo-codigo — PRO-000000 seguinte ao maior código da sequência. Não reserva o código.
+GET {{baseUrl}}/produtos/proximo-codigo
+Authorization: Bearer {{token}}

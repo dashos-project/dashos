@@ -1,0 +1,102 @@
+# =============================================================================
+#  CLIENTES  —  /clientes
+# =============================================================================
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+#  O id do cliente é UUID. Troque @clienteId pelo id retornado no "Criar".
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2OTI5NzAsImV4cCI6MTc5Mjc3OTM3MH0.iEdhV0jruXnCQIqWh2Ew1Lb_jJyWZ8oWz4VIlHkH9Lk
+@clienteId = 81db6b7d-562d-4c05-a281-8900d2c2a1ca
+
+
+### Criar cliente
+# POST /clientes — cadastra um novo cliente.
+#
+# Body:
+#   nome         string  obrigatório  2 a 150 caracteres
+#   tipo         string  obrigatório  "F" (pessoa física) | "J" (pessoa jurídica)
+#   cpfCnpj      string  opcional     CPF ou CNPJ válido, com ou sem máscara (único);
+#                                     deve ser compatível com o tipo
+#   tel1         string  opcional     máx. 20
+#   tel2         string  opcional     máx. 20
+#   email        string  opcional     e-mail válido, máx. 180
+#   obs          string  opcional
+#   logradouro   string  opcional     máx. 150
+#   numero       string  opcional     máx. 20
+#   complemento  string  opcional     máx. 100
+#   bairro       string  opcional     máx. 100
+#   cidade       string  opcional     máx. 100
+#   estado       string  opcional     máx. 50
+#   cep          string  opcional     máx. 10
+#
+# Respostas: 201 criado | 400 documento incompatível com o tipo | 409 cliente já existe
+POST {{baseUrl}}/clientes
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "nome": "Maria Souza",
+    "tipo": "F",
+    "cpfCnpj": "529.982.247-25",
+    "tel1": "(11) 98888-7777",
+    "email": "maria@email.com",
+    "cidade": "São Paulo",
+    "estado": "SP"
+}
+
+
+### Listar clientes
+# GET /clientes — lista paginada.
+#
+# Query:
+#   pagina  int     opcional  padrão 1
+#   limite  int     opcional  padrão 20, máx. 100
+#   busca   string  opcional  procura em nome, e-mail e CPF/CNPJ
+#   ativo   bool    opcional  "true" | "false"
+#   tipo    string  opcional  "F" | "J"
+GET {{baseUrl}}/clientes?pagina=1&limite=10&ativo=true&busca=maria
+Authorization: Bearer {{token}}
+
+
+### Buscar cliente por id
+# GET /clientes/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 200 ok | 404 não encontrado
+GET {{baseUrl}}/clientes/{{clienteId}}
+Authorization: Bearer {{token}}
+
+
+### Atualizar cliente
+# PATCH /clientes/:id — atualização parcial (envie ao menos um campo).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (todos opcionais):
+#   qualquer campo do "Criar cliente" (mesmas regras)
+#   ativo  bool  ativa/inativa o cliente
+#
+# Respostas: 200 ok | 400 documento incompatível | 404 não encontrado | 409 já existe
+PATCH {{baseUrl}}/clientes/{{clienteId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "tel2": "(11) 3333-4444",
+    "obs": "Prefere contato por WhatsApp"
+}
+
+
+### Excluir cliente
+# DELETE /clientes/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 204 excluído | 404 não encontrado | 409 cliente em uso
+DELETE {{baseUrl}}/clientes/{{clienteId}}
+Authorization: Bearer {{token}}

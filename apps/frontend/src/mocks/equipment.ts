@@ -1,0 +1,26 @@
+import type { Equipment } from "../types/equipment"
+
+export const equipment: Equipment[] = [
+  { id: "eqp-001", code: "EQ-20261016-0101", name: "Dell Inspiron 15", type: "Notebook", serialOrImei: "5CD3471JQK", clientId: "cli-001", brand: "Dell", model: "Inspiron 15 3520", color: "Preto", active: true },
+  { id: "eqp-002", code: "EQ-20261016-0102", name: "iPhone 15", type: "Celular", serialOrImei: "867410041928374", clientId: "cli-002", brand: "Apple", model: "iPhone 15", color: "Azul", active: false },
+  { id: "eqp-003", code: "EQ-20261016-0103", name: "Moto G84", type: "Celular", serialOrImei: "351984110293847", clientId: "cli-003", brand: "Motorola", model: "Moto G84 5G", color: "Grafite", active: true },
+  { id: "eqp-004", code: "EQ-20261016-0104", name: "Moto G54", type: "Celular", serialOrImei: "862309057182930", clientId: "cli-004", brand: "Motorola", model: "Moto G54 5G", color: "Preto", active: true },
+  { id: "eqp-005", code: "EQ-20261016-0105", name: "iPhone 13 mini", type: "Celular", serialOrImei: "358921092837461", clientId: "cli-005", brand: "Apple", model: "iPhone 13 mini", color: "Branco", active: true },
+  { id: "eqp-006", code: "EQ-20261016-0106", name: "Galaxy S24", type: "Celular", serialOrImei: "354892108421935", clientId: "cli-006", brand: "Samsung", model: "Galaxy S24", color: "Violeta", active: true },
+  { id: "eqp-007", code: "EQ-20261016-0107", name: "Galaxy Tab S9", type: "Tablet", clientId: "cli-007", brand: "Samsung", model: "Galaxy Tab S9 FE", color: "Prata", active: true },
+  { id: "eqp-008", code: "EQ-20261016-0108", name: "Galaxy A35", type: "Celular", clientId: "cli-008", brand: "Samsung", model: "Galaxy A35 5G", color: "Preto", active: true },
+  { id: "eqp-009", code: "EQ-20261016-0109", name: "Galaxy S23 FE", type: "Celular", clientId: "cli-009", brand: "Samsung", model: "Galaxy S23 FE", color: "Verde", active: false },
+  { id: "eqp-010", code: "EQ-20261016-0110", name: "Samsung Galaxy Z Fold6 512 GB Edição Especial", type: "Celular", serialOrImei: "356781049920318", clientId: "cli-010", brand: "Samsung", model: "Galaxy Z Fold6 SM-F956B", color: "Cinza-azulado", active: true },
+  { id: "eqp-011", code: "EQ-20261016-0111", name: "iPad Air (5ª geração)", type: "Tablet", serialOrImei: "DMPHK2Q4Q1GC", clientId: "cli-011", brand: "Apple", model: "iPad Air 5", color: "Cinza-espacial", active: true },
+  { id: "eqp-012", code: "EQ-20261016-0112", name: "Notebook Lenovo IdeaPad 3 do setor financeiro", type: "Notebook", serialOrImei: "PF3XK7LM", clientId: "cli-012", brand: "Lenovo", model: "IdeaPad 3 15ITL6", color: "Cinza", active: true },
+  { id: "eqp-013", code: "EQ-20261016-0113", name: "Redmi Note 13", type: "Celular", serialOrImei: "869204061735592", clientId: "cli-013", brand: "Xiaomi", model: "Redmi Note 13 Pro", color: "Azul", active: true },
+  { id: "eqp-014", code: "EQ-20261016-0114", name: "MacBook Air M2", type: "Notebook", serialOrImei: "C02H71Q0Q6L4", clientId: "cli-014", brand: "Apple", model: "MacBook Air 13 M2", color: "Meia-noite", active: true },
+  { id: "eqp-015", code: "EQ-20261016-0115", name: "Galaxy Tab A9+ da recepção", type: "Tablet", clientId: "cli-015", brand: "Samsung", model: "Galaxy Tab A9+", color: "Grafite", active: true },
+  { id: "eqp-016", code: "EQ-20261016-0116", name: "Redmi 13C", type: "Celular", serialOrImei: "864517053384120", clientId: "cli-016", brand: "Xiaomi", model: "Redmi 13C", color: "Verde", active: false },
+  { id: "eqp-017", code: "EQ-20261016-0117", name: "Apple Watch Series 8", type: "Smartwatch", serialOrImei: "GY6FL2KQ0H", clientId: "cli-017", brand: "Apple", model: "Watch Series 8 45 mm", color: "Prateado", active: true },
+  { id: "eqp-018", code: "EQ-20261016-0118", name: "Positivo Motion C", type: "Notebook", clientId: "cli-018", brand: "Positivo", model: "Motion C4500B", color: "Cinza", active: true },
+  { id: "eqp-019", code: "EQ-20261016-0119", name: "iPhone 12", type: "Celular", serialOrImei: "353047114582916", clientId: "cli-019", brand: "Apple", model: "iPhone 12", color: "Vermelho", active: true },
+  { id: "eqp-020", code: "EQ-20261016-0120", name: "Motorola Edge 50 Fusion", type: "Celular", serialOrImei: "359284170026643", clientId: "cli-020", brand: "Motorola", model: "Edge 50 Fusion", color: "Rosa", active: true },
+  { id: "eqp-021", code: "EQ-20261016-0121", name: "Galaxy Watch6", type: "Smartwatch", clientId: "cli-002", brand: "Samsung", model: "Galaxy Watch6 44 mm", color: "Grafite", active: false },
+  { id: "eqp-022", code: "EQ-20261016-0122", name: "Dell Latitude 5440", type: "Notebook", serialOrImei: "7HKQ8Z3", clientId: "cli-012", brand: "Dell", model: "Latitude 5440", color: "Preto", active: true },
+]

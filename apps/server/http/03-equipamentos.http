@@ -1,0 +1,99 @@
+# =============================================================================
+#  EQUIPAMENTOS  —  /equipamentos
+# =============================================================================
+#  Equipamentos pertencem a um cliente. Todas as rotas exigem token
+#  (perfis Admin ou Tecnico). O id do equipamento é UUID.
+#  Troque @equipamentoId pelo id retornado no "Criar".
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2OTI5NzAsImV4cCI6MTc5Mjc3OTM3MH0.iEdhV0jruXnCQIqWh2Ew1Lb_jJyWZ8oWz4VIlHkH9Lk
+@clienteId = 81db6b7d-562d-4c05-a281-8900d2c2a1ca
+@equipamentoId = 6bde5424-fdb9-419c-b850-b3b1dad4a172
+
+
+### Criar equipamento
+# POST /equipamentos — cadastra um equipamento para um cliente.
+#
+# Body:
+#   clienteId       uuid    obrigatório  cliente dono (não pode ser alterado depois)
+#   tipoEquipId     int     obrigatório  id em tb_tipo_equipamento
+#   nome            string  opcional     máx. 120
+#   marca           string  opcional     máx. 80
+#   modelo          string  opcional     máx. 100
+#   cor             string  opcional     máx. 40
+#   serieImei       string  opcional     1 a 80 (único)
+#   codigoEtiqueta  string  opcional     máx. 40
+#
+# Respostas: 201 criado | 404 cliente ou tipo de equipamento não encontrado
+#            | 409 série/IMEI já cadastrado
+POST {{baseUrl}}/equipamentos
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "clienteId": "{{clienteId}}",
+    "tipoEquipId": 6,
+    "marca": "Samsung",
+    "modelo": "Galaxy J1 Mini",
+    "cor": "Azul",
+    "serieImei": "356938035635243"
+}
+
+
+### Listar equipamentos
+# GET /equipamentos — lista paginada.
+#
+# Query:
+#   pagina       int     opcional  padrão 1
+#   limite       int     opcional  padrão 20, máx. 100
+#   busca        string  opcional  procura em nome, marca, modelo, série/IMEI e etiqueta
+#   ativo        bool    opcional  "true" | "false"
+#   clienteId    uuid    opcional  filtra pelo cliente
+#   tipoEquipId  int     opcional  filtra pelo tipo de equipamento
+GET {{baseUrl}}/equipamentos?pagina=1&limite=10&clienteId={{clienteId}}
+Authorization: Bearer {{token}}
+
+
+### Buscar equipamento por id
+# GET /equipamentos/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 200 ok | 404 não encontrado
+GET {{baseUrl}}/equipamentos/{{equipamentoId}}
+Authorization: Bearer {{token}}
+
+
+### Atualizar equipamento
+# PATCH /equipamentos/:id — atualização parcial (envie ao menos um campo).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (todos opcionais):
+#   tipoEquipId, nome, marca, modelo, cor, serieImei, codigoEtiqueta  (mesmas regras do criar)
+#   ativo  bool  ativa/inativa o equipamento
+#   (clienteId NÃO é aceito: o equipamento não muda de dono)
+#
+# Respostas: 200 ok | 404 equipamento ou tipo não encontrado | 409 série/IMEI já existe
+PATCH {{baseUrl}}/equipamentos/{{equipamentoId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "cor": "Azul",
+    "codigoEtiqueta": "ET-0003"
+}
+
+
+### Excluir equipamento
+# DELETE /equipamentos/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 204 excluído | 404 não encontrado | 409 equipamento em uso
+DELETE {{baseUrl}}/equipamentos/{{equipamentoId}}
+Authorization: Bearer {{token}}

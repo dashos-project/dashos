@@ -1,0 +1,98 @@
+# =============================================================================
+#  MOVIMENTAÇÕES DE ESTOQUE  —  /movimentacoes-estoque
+# =============================================================================
+#  Lançamentos manuais de entrada/saída de peças e produtos. Cada lançamento
+#  altera o estoqueAtual do item na mesma transação.
+#  - Movimentações são imutáveis (sem PATCH/DELETE): para corrigir, lance um
+#    ajuste no sentido oposto.
+#  - Tipos cujo nome cita OS/venda são reservados aos lançamentos automáticos
+#    desses módulos e são recusados aqui (422).
+#  - Saída nunca deixa o estoque negativo (409).
+#  - "Estoque inicial" é lançado só no cadastro do item (POST /pecas e /produtos).
+#
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2OTI5NzAsImV4cCI6MTc5Mjc3OTM3MH0.iEdhV0jruXnCQIqWh2Ew1Lb_jJyWZ8oWz4VIlHkH9Lk
+@movimentacaoId = 00000000-0000-0000-0000-000000000000
+@pecaId = f0927868-c39d-46cd-afe2-e75e75c3a55a
+@produtoId = 7739dc04-1e5a-411e-98a0-46d92d892c9a
+@fornecedorId = 088f44be-50ca-4e7a-9703-8e7a2ce4aaf9
+
+
+### Listar tipos de movimentação
+# GET /movimentacoes-estoque/tipos — tipos cadastrados em tb_tipo_movimentacao.
+#
+# Query:
+#   manuais  "true" | "false"  opcional  true → só os tipos aceitos no lançamento manual
+#
+# Cada item: { id, nome, sentido ("E" | "S"), desc, manual }
+GET {{baseUrl}}/movimentacoes-estoque/tipos?manuais=false
+Authorization: Bearer {{token}}
+
+### Registrar movimentação (entrada por compra, atualizando o preço de custo)
+# POST /movimentacoes-estoque
+#
+# Body:
+#   tipoMovimentacaoId   int      obrigatório  tipo manual (ver /tipos)
+#   pecaId | produtoId   uuid     obrigatório  exatamente um dos dois
+#   quantidade           int      obrigatório  1 a 100000
+#   custoUnitario        number   opcional     >= 0, 2 casas; omitido → preço de custo atual do item
+#   atualizarPrecoCusto  boolean  opcional     só em entrada e com custoUnitario: grava como novo preço de custo
+#   fornecedorId         uuid     opcional     fornecedor existente
+#   obs                  string   opcional     máx. 1000
+#   dtMovimentacao       data ISO opcional     omitida → agora; não pode ser futura nem anterior ao cadastro do item
+#
+# Respostas: 201 criado | 404 tipo/item/fornecedor não encontrado
+#            409 estoque insuficiente | 422 tipo automático/estoque inicial, item inativo (entrada),
+#            data anterior ao cadastro ou regra de custo
+POST {{baseUrl}}/movimentacoes-estoque
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "tipoMovimentacaoId": 1,
+    //"pecaId": "{{pecaId}}",
+    "produtoId": "{{produtoId}}",
+    "quantidade": 10,
+    "custoUnitario": 44.90,
+    "atualizarPrecoCusto": false,
+    "fornecedorId": "{{fornecedorId}}",
+    "obs": "NF 12345"
+}
+
+
+### Registrar movimentação (saída por perda/avaria de produto)
+POST {{baseUrl}}/movimentacoes-estoque
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "tipoMovimentacaoId": 6,
+    "produtoId": "{{produtoId}}",
+    "quantidade": 1,
+    "obs": "Embalagem danificada"
+}
+
+
+### Listar movimentações
+# GET /movimentacoes-estoque — paginado, mais recentes primeiro.
+#
+# Query (todos opcionais):
+#   pagina, limite (máx. 100)
+#   busca               nome ou código da peça/produto
+#   sentido             "E" | "S"
+#   tipoMovimentacaoId  int        um ou mais ids separados por vírgula (ex.: 3,4)
+#   ordem               "data_desc" (padrão) | "data_asc"
+#   tipoItem            "peca" | "produto"
+#   pecaId, produtoId, fornecedorId, usuarioId, osId, vendaId   uuid
+#   dataInicio, dataFim  data ISO (ex.: 2026-10-01)
+GET {{baseUrl}}/movimentacoes-estoque?pagina=1&limite=20&tipoItem=peca
+Authorization: Bearer {{token}}
+
+
+### Buscar movimentação por id
+# Respostas: 200 | 404 movimentação não encontrada
+GET {{baseUrl}}/movimentacoes-estoque/{{movimentacaoId}}
+Authorization: Bearer {{token}}

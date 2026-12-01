@@ -1,0 +1,867 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/lib/prisma/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================================
+// DASHOS — schema.prisma (SINGLE-TENANT)
+// PostgreSQL / Neon
+//
+// PRINCÍPIO (mantido do SQL original):
+// - Postgres cuida de estrutura, integridade referencial, UNIQUE e CHECKs essenciais.
+// - Prisma/API cuida das regras de negócio: numeração de OS/Venda, coerência
+//   cliente/equipamento/status, histórico de status, cálculo de totais,
+//   movimentação de estoque, auditoria.
+//
+// NOTAS DE MODELAGEM:
+// - Nomes de tabelas/colunas originais foram preservados via @@map / @map.
+// - O modelo foi simplificado para single-tenant: a coluna
+//   tb_assistencia_ass_id e as FKs compostas (assistência + id) foram
+//   removidas. As relações agora usam apenas o id da entidade referenciada.
+// - TB_ASSISTENCIA permanece como tabela de dados da empresa (registro único)
+//   e dos contadores de numeração de OS/Venda, sem relação com as demais.
+// - Colunas GENERATED ALWAYS AS (...) STORED (ex: IOS_VALOR_TOTAL,
+//   PPO_VALOR_TOTAL, PRV_VALOR_TOTAL, MVE_CUSTO_TOTAL, FEC_DIFERENCA) foram
+//   marcadas com @default(0) e devem ser tratadas como somente leitura pela
+//   aplicação (o Postgres calcula o valor; o Prisma não deve escrever nelas).
+//   Alternativa: usar Prisma.sql em raw queries para SELECTs que precisem
+//   confiar 100% no valor computado pelo banco.
+// - CHECK constraints, índices parciais (WHERE ...) e a função
+//   FN_DOCUMENTO_VALIDO(...) não têm equivalente declarativo no Prisma;
+//   permanecem como SQL puro em migration.sql (ver comentários abaixo,
+//   seção "SQL customizado necessário após prisma migrate").
+// ============================================================
+
+// ------------------------------------------------------------
+// TB_ASSISTENCIA — dados da empresa (registro único)
+// ------------------------------------------------------------
+model Assistencia {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @map("ass_id") @db.Uuid
+  razaoSocial  String  @map("ass_razao_social") @db.VarChar(150)
+  nomeFantasia String  @map("ass_nome_fantasia") @db.VarChar(150)
+  cnpj         String? @unique @map("ass_cnpj") @db.VarChar(18)
+  email        String? @map("ass_email") @db.VarChar(180)
+  telefone     String? @map("ass_telefone") @db.VarChar(20)
+  logradouro   String? @map("ass_logradouro") @db.VarChar(150)
+  numero       String? @map("ass_numero") @db.VarChar(20)
+  complemento  String? @map("ass_complemento") @db.VarChar(100)
+  bairro       String? @map("ass_bairro") @db.VarChar(100)
+  cidade       String? @map("ass_cidade") @db.VarChar(100)
+  estado       String? @map("ass_estado") @db.VarChar(50)
+  cep          String? @map("ass_cep") @db.VarChar(10)
+
+  proxNumeroOs       Int @default(1) @map("ass_prox_numero_os")
+  proxNumeroVenda    Int @default(1) @map("ass_prox_numero_venda")
+  proxNumeroEtiqueta Int @default(1) @map("ass_prox_numero_etiqueta")
+
+  ativo         Boolean   @default(true) @map("ass_ativo")
+  dtCriacao     DateTime  @default(now()) @map("ass_dt_criacao") @db.Timestamptz
+  dtAtualizacao DateTime? @map("ass_dt_atualizacao") @db.Timestamptz
+
+  @@map("tb_assistencia")
+}
+
+// TB_PERFIL / TB_PERFIL_PERMISSAO
+
+model Perfil {
+  id   Int    @id @default(autoincrement()) @map("per_id")
+  nome String @unique @map("per_nome") @db.VarChar(50)
+
+  permissoes PerfilPermissao[]
+  usuarios   Usuario[]
+
+  @@map("tb_perfil")
+}
+
+model PerfilPermissao {
+  id        Int    @id @default(autoincrement()) @map("ppm_id")
+  perfilId  Int    @map("tb_perfil_per_id")
+  permissao String @map("ppm_permissao") @db.VarChar(100)
+
+  perfil Perfil @relation(fields: [perfilId], references: [id])
+
+  @@unique([perfilId, permissao], map: "uq_perfil_permissao")
+  @@map("tb_perfil_permissao")
+}
+
+// ------------------------------------------------------------
+// TB_USUARIO
+// ------------------------------------------------------------
+model Usuario {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @map("usu_id") @db.Uuid
+  perfilId      Int       @map("tb_perfil_per_id")
+  nomeCompleto  String    @map("usu_nome_completo") @db.VarChar(150)
+  email         String    @unique(map: "uq_usuario_email") @map("usu_email") @db.VarChar(180)
+  senha         String    @map("usu_senha") @db.VarChar(255)
+  telefone      String?   @map("usu_telefone") @db.VarChar(20)
+  ativo         Boolean   @default(true) @map("usu_ativo")
+  trocarSenha   Boolean   @default(false) @map("usu_trocar_senha") // senha temporária: troca obrigatória no próximo login
+  tokenVersao   Int       @default(0) @map("usu_token_versao") // incrementada no logout/troca de senha; invalida JWTs emitidos antes
+  dtCriacao     DateTime  @default(now()) @map("usu_dt_criacao") @db.Timestamptz
+  dtAtualizacao DateTime? @map("usu_dt_atualizacao") @db.Timestamptz
+
+  perfil Perfil @relation(fields: [perfilId], references: [id])
+
+  tokens               UsuarioToken[]
+  ordensServico        OrdemServico[]        @relation("OsCriador")
+  ordensServicoTecnico OrdemServico[]        @relation("OsTecnico")
+  historicosStatusOs   HistoricoStatusOs[]
+  vendas               Venda[]
+  movimentacoesEstoque MovimentacaoEstoque[]
+  despesas             Despesa[]
+  logs                 Log[]
+  propostasEnviadas    PropostaOs[]          @relation("PropostaEnviadaPor")
+  propostasDecididas   PropostaOs[]          @relation("PropostaDecididaPor")
+  viabilidadesTecnicas PropostaOs[]          @relation("PropostaViabilidadePor")
+  reembolsos           Reembolso[]
+
+  @@map("tb_usuario")
+}
+
+// ------------------------------------------------------------
+// TB_USUARIO_TOKEN
+// ------------------------------------------------------------
+model UsuarioToken {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @map("tok_id") @db.Uuid
+  usuarioId  String    @map("tb_usuario_usu_id") @db.Uuid
+  hash       String    @unique @map("tok_hash") @db.VarChar(255)
+  tipo       String    @map("tok_tipo") @db.VarChar(30) // reset_senha | confirmacao_email | refresh
+  ip         String?   @map("tok_ip") @db.VarChar(45)
+  userAgent  String?   @map("tok_user_agent") @db.VarChar(255)
+  expiraEm   DateTime  @map("tok_expira_em") @db.Timestamptz
+  usadoEm    DateTime? @map("tok_usado_em") @db.Timestamptz
+  revogadoEm DateTime? @map("tok_revogado_em") @db.Timestamptz
+  tentativas Int       @default(0) @map("tok_tentativas") // tentativas inválidas (código OTP)
+  dtCriacao  DateTime  @default(now()) @map("tok_dt_criacao") @db.Timestamptz
+
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@map("tb_usuario_token")
+}
+
+// ------------------------------------------------------------
+// TB_CLIENTE
+// ------------------------------------------------------------
+model Cliente {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @map("cli_id") @db.Uuid
+  nome          String    @map("cli_nome") @db.VarChar(150)
+  tipo          String    @map("cli_tipo") @db.Char(1) // F | J
+  cpfCnpj       String?   @map("cli_cpf_cnpj") @db.VarChar(18)
+  tel1          String?   @map("cli_tel_1") @db.VarChar(20)
+  tel2          String?   @map("cli_tel_2") @db.VarChar(20)
+  email         String?   @map("cli_email") @db.VarChar(180)
+  obs           String?   @map("cli_obs")
+  ativo         Boolean   @default(true) @map("cli_ativo")
+  dtCriacao     DateTime  @default(now()) @map("cli_dt_criacao") @db.Timestamptz
+  dtAtualizacao DateTime? @map("cli_dt_atualizacao") @db.Timestamptz
+  logradouro    String?   @map("cli_logradouro") @db.VarChar(150)
+  numero        String?   @map("cli_numero") @db.VarChar(20)
+  complemento   String?   @map("cli_complemento") @db.VarChar(100)
+  bairro        String?   @map("cli_bairro") @db.VarChar(100)
+  cidade        String?   @map("cli_cidade") @db.VarChar(100)
+  estado        String?   @map("cli_estado") @db.VarChar(50)
+  cep           String?   @map("cli_cep") @db.VarChar(10)
+
+  equipamentos  Equipamento[]
+  ordensServico OrdemServico[]
+  vendas        Venda[]
+  notificacoes  Notificacao[]
+
+  // Índice parcial UQ_CLIENTE_DOC (WHERE cli_cpf_cnpj IS NOT NULL)
+  // precisa ser criado via SQL customizado (ver seção final).
+  @@map("tb_cliente")
+}
+
+// ------------------------------------------------------------
+// TB_TIPO_EQUIPAMENTO
+// ------------------------------------------------------------
+model TipoEquipamento {
+  id        Int    @id @default(autoincrement()) @map("teq_id")
+  descricao String @unique(map: "uq_tipo_equip_nome") @map("teq_descricao") @db.VarChar(100)
+
+  equipamentos Equipamento[]
+
+  @@map("tb_tipo_equipamento")
+}
+
+// ------------------------------------------------------------
+// TB_EQUIPAMENTO
+// ------------------------------------------------------------
+model Equipamento {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @map("equ_id") @db.Uuid
+  tipoEquipId    Int       @map("tb_tipo_equipamento_teq_id")
+  clienteId      String    @map("tb_cliente_cli_id") @db.Uuid
+  nome           String?   @map("equ_nome") @db.VarChar(120)
+  marca          String?   @map("equ_marca") @db.VarChar(80)
+  modelo         String?   @map("equ_modelo") @db.VarChar(100)
+  cor            String?   @map("equ_cor") @db.VarChar(40)
+  serieImei      String?   @map("equ_serie_imei") @db.VarChar(80)
+  codigoEtiqueta String?   @unique(map: "uq_equipamento_codigo_etiqueta") @map("equ_codigo_etiqueta") @db.VarChar(40)
+  ativo          Boolean   @default(true) @map("equ_ativo")
+  dtCadastro     DateTime  @default(now()) @map("equ_dt_cadastro") @db.Timestamptz
+  dtAtualizacao  DateTime? @map("equ_dt_atualizacao") @db.Timestamptz
+
+  tipoEquipamento TipoEquipamento @relation(fields: [tipoEquipId], references: [id], map: "fk_equipamento_tipo_equipamento")
+  cliente         Cliente         @relation(fields: [clienteId], references: [id], map: "fk_equipamento_cliente")
+
+  ordensServico OrdemServico[]
+
+  // Índice parcial UQ_EQUIPAMENTO_IMEI (WHERE equ_serie_imei IS NOT NULL)
+  // precisa ser criado via SQL customizado.
+  @@map("tb_equipamento")
+}
+
+// ------------------------------------------------------------
+// TB_TIPO_OS
+// ------------------------------------------------------------
+model TipoOs {
+  id        Int     @id @default(autoincrement()) @map("tos_id")
+  nome      String  @unique(map: "uq_tipo_os_nome") @map("tos_nome") @db.VarChar(80)
+  descricao String? @map("tos_descricao") @db.VarChar(255)
+
+  statusOs      StatusOs[]
+  ordensServico OrdemServico[]
+
+  @@map("tb_tipo_os")
+}
+
+// ------------------------------------------------------------
+// TB_STATUS_OS
+// ------------------------------------------------------------
+model StatusOs {
+  id         Int     @id @default(autoincrement()) @map("sos_id")
+  tipoOsId   Int     @map("tb_tipo_os_tos_id")
+  nome       String  @map("sos_nome") @db.VarChar(80)
+  descricao  String? @map("sos_descricao") @db.VarChar(255)
+  ordemFluxo Int?    @map("sos_ordem_fluxo")
+  terminal   Boolean @default(false) @map("sos_terminal")
+
+  tipoOs TipoOs @relation(fields: [tipoOsId], references: [id])
+
+  ordensServico      OrdemServico[]
+  ordensEmRetorno    OrdemServico[]               @relation("OsStatusRetorno")
+  historicosStatusOs HistoricoStatusOs[]
+  transicoesDe       TransicaoStatusOsPermitida[] @relation("StatusDe")
+  transicoesPara     TransicaoStatusOsPermitida[] @relation("StatusPara")
+
+  @@unique([tipoOsId, nome], map: "uq_status_os_nome")
+  @@map("tb_status_os")
+}
+
+// ------------------------------------------------------------
+// TB_TRANSICAO_STATUS_OS_PERMITIDA
+// ------------------------------------------------------------
+model TransicaoStatusOsPermitida {
+  id           Int @id @default(autoincrement()) @map("tsp_id")
+  statusDeId   Int @map("tb_status_os_de_sos_id")
+  statusParaId Int @map("tb_status_os_para_sos_id")
+
+  statusDe   StatusOs @relation("StatusDe", fields: [statusDeId], references: [id], map: "fk_transicao_status_os_de")
+  statusPara StatusOs @relation("StatusPara", fields: [statusParaId], references: [id], map: "fk_transicao_status_os_para")
+
+  @@unique([statusDeId, statusParaId], map: "uq_transicao")
+  @@map("tb_transicao_status_os_permitida")
+}
+
+// ------------------------------------------------------------
+// TB_TIPO_SERVICO
+// ------------------------------------------------------------
+model TipoServico {
+  id                 Int       @id @default(autoincrement()) @map("tps_id")
+  nome               String    @unique(map: "uq_tipo_servico_nome") @map("tps_nome") @db.VarChar(120)
+  descricao          String    @map("tps_descricao")
+  precoBase          Decimal?  @map("tps_preco_base") @db.Decimal(12, 2)
+  prazoEstimadoHoras Int?      @map("tps_prazo_estimado_horas")
+  garantiaDias       Int?      @map("tps_garantia_dias")
+  ativo              Boolean   @default(true) @map("tps_ativo")
+  dataCriacao        DateTime  @default(now()) @map("tps_data_criacao") @db.Timestamptz
+  dtAtualizacao      DateTime? @map("tps_dt_atualizacao") @db.Timestamptz
+
+  itensServicoOs ItemServicoOs[]
+
+  @@map("tb_tipo_servico")
+}
+
+// ------------------------------------------------------------
+// TB_FORNECEDOR
+// ------------------------------------------------------------
+model Fornecedor {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @map("for_id") @db.Uuid
+  nomeFantasia       String    @map("for_nome_fantasia") @db.VarChar(150)
+  cnpj               String?   @map("for_cnpj") @db.VarChar(18)
+  telefone           String?   @map("for_telefone") @db.VarChar(20)
+  email              String?   @map("for_email") @db.VarChar(180)
+  contatoResponsavel String?   @map("for_contato_responsavel") @db.VarChar(120)
+  observacoes        String?   @map("for_observacoes")
+  ativo              Boolean   @default(true) @map("for_ativo")
+  dtCriacao          DateTime  @default(now()) @map("for_dt_criacao") @db.Timestamptz
+  dtAtualizacao      DateTime? @map("for_dt_atualizacao") @db.Timestamptz
+  logradouro         String?   @map("for_logradouro") @db.VarChar(150)
+  numero             String?   @map("for_numero") @db.VarChar(20)
+  complemento        String?   @map("for_complemento") @db.VarChar(100)
+  bairro             String?   @map("for_bairro") @db.VarChar(100)
+  cidade             String?   @map("for_cidade") @db.VarChar(100)
+  estado             String?   @map("for_estado") @db.VarChar(50)
+  cep                String?   @map("for_cep") @db.VarChar(10)
+
+  pecas                Peca[]
+  produtos             Produto[]
+  movimentacoesEstoque MovimentacaoEstoque[]
+
+  // Índice parcial UQ_FORNECEDOR_CNPJ (WHERE for_cnpj IS NOT NULL)
+  // precisa ser criado via SQL customizado.
+  @@map("tb_fornecedor")
+}
+
+// ------------------------------------------------------------
+// TB_PECA
+// ------------------------------------------------------------
+model Peca {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @map("pec_id") @db.Uuid
+  fornecedorId String? @map("tb_fornecedor_for_id") @db.Uuid
+
+  cod              String?   @map("pec_cod") @db.VarChar(50)
+  nome             String    @map("pec_nome") @db.VarChar(150)
+  desc             String?   @map("pec_desc")
+  marcaCompativel  String?   @map("pec_marca_compativel") @db.VarChar(80)
+  modeloCompativel String?   @map("pec_modelo_compativel") @db.VarChar(80)
+  precoCusto       Decimal?  @map("pec_preco_custo") @db.Decimal(12, 2)
+  precoVenda       Decimal?  @map("pec_preco_venda") @db.Decimal(12, 2)
+  estoqueAtual     Int       @default(0) @map("pec_estoque_atual")
+  estoqueMinimo    Int       @default(0) @map("pec_estoque_minimo")
+  localizacao      String?   @map("pec_localizacao") @db.VarChar(80)
+  ativo            Boolean   @default(true) @map("pec_ativo")
+  dtCriacao        DateTime  @default(now()) @map("pec_dt_criacao") @db.Timestamptz
+  dtAtualizacao    DateTime? @map("pec_dt_atualizacao") @db.Timestamptz
+
+  fornecedor Fornecedor? @relation(fields: [fornecedorId], references: [id])
+
+  pecasPorOs           PecaPorOs[]
+  movimentacoesEstoque MovimentacaoEstoque[]
+
+  // Índice parcial UQ_PECA_COD (WHERE pec_cod IS NOT NULL)
+  // precisa ser criado via SQL customizado.
+  @@map("tb_peca")
+}
+
+// ------------------------------------------------------------
+// TB_TIPO_MOVIMENTACAO
+// ------------------------------------------------------------
+model TipoMovimentacao {
+  id   Int     @id @default(autoincrement()) @map("tmv_id")
+  nome String  @unique(map: "uq_tipo_mov_nome") @map("tmv_nome") @db.VarChar(80)
+  tipo String  @map("tmv_tipo") @db.Char(1) // E | S
+  desc String? @map("tmv_desc") @db.VarChar(255)
+
+  movimentacoesEstoque MovimentacaoEstoque[]
+
+  @@map("tb_tipo_movimentacao")
+}
+
+// ------------------------------------------------------------
+// TB_PRODUTO
+// ------------------------------------------------------------
+model Produto {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @map("pro_id") @db.Uuid
+  fornecedorId String? @map("tb_fornecedor_for_id") @db.Uuid
+
+  cod           String?   @map("pro_cod") @db.VarChar(50)
+  nome          String    @map("pro_nome") @db.VarChar(150)
+  desc          String?   @map("pro_desc")
+  categoria     String?   @map("pro_categoria") @db.VarChar(100)
+  precoCusto    Decimal?  @map("pro_preco_custo") @db.Decimal(12, 2)
+  precoVenda    Decimal?  @map("pro_preco_venda") @db.Decimal(12, 2)
+  estoqueAtual  Int       @default(0) @map("pro_estoque_atual")
+  estoqueMinimo Int       @default(0) @map("pro_estoque_minimo")
+  localizacao   String?   @map("pro_localizacao") @db.VarChar(80)
+  ativo         Boolean   @default(true) @map("pro_ativo")
+  dtCriacao     DateTime  @default(now()) @map("pro_dt_criacao") @db.Timestamptz
+  dtAtualizacao DateTime? @map("pro_dt_atualizacao") @db.Timestamptz
+
+  fornecedor Fornecedor? @relation(fields: [fornecedorId], references: [id])
+
+  produtosVenda        ProdutoVenda[]
+  movimentacoesEstoque MovimentacaoEstoque[]
+
+  // Índice parcial UQ_PRODUTO_COD (WHERE pro_cod IS NOT NULL)
+  // precisa ser criado via SQL customizado.
+  @@map("tb_produto")
+}
+
+// ------------------------------------------------------------
+// TB_ORDEM_SERVICO
+// ------------------------------------------------------------
+model OrdemServico {
+  id            String  @id @default(dbgenerated("gen_random_uuid()")) @map("ods_id") @db.Uuid
+  usuarioId     String  @map("tb_usuario_usu_id") @db.Uuid
+  equipamentoId String  @map("tb_equipamento_equ_id") @db.Uuid
+  clienteId     String  @map("tb_cliente_cli_id") @db.Uuid
+  tecnicoId     String? @map("tb_usuario_usu_id_tecnico") @db.Uuid // técnico responsável (opcional); usuarioId = quem abriu a OS
+  tipoOsId      Int?    @map("tb_tipo_os_tos_id")
+  statusOsId    Int     @map("tb_status_os_sos_id")
+  // etapa em que a OS estava quando uma alteração de itens exigiu nova aprovação do cliente
+  // (referência para retomar o fluxo); nulo fora de uma reaprovação
+  statusRetornoId Int?  @map("tb_status_os_sos_id_retorno")
+
+  // Código de exibição, único e livre (ex.: OS-000001 ou um código próprio da assistência).
+  codigo String @unique(map: "uq_os_codigo") @map("ods_codigo") @db.VarChar(30)
+  // Posição na sequência automática (OS-000001 → 1); nulo quando o código informado não segue o padrão da sequência.
+  numero Int?   @unique(map: "uq_os_numero") @map("ods_numero")
+
+  problema            String?   @map("ods_problema")
+  diagnostico         String?   @map("ods_diagnostico") // laudo técnico
+  observacoes         String?   @map("ods_observacoes") // observações internas
+  observacoesTecnicas String?   @map("ods_observacoes_tecnicas")
+  acessorios          String?   @map("ods_acessorios") @db.VarChar(500)
+  prazoAcordado       DateTime? @map("ods_prazo_acordado") @db.Timestamptz
+
+  aprovado      Boolean   @default(false) @map("ods_aprovado")
+  dataAprovacao DateTime? @map("ods_data_aprovacao") @db.Timestamptz
+
+  garantiaDias      Int?      @map("ods_garantia_dias")
+  garantiaExpiracao DateTime? @map("ods_garantia_expiracao") @db.Timestamptz
+  // Valores (sempre calculados na API, nunca no frontend):
+  //   valorServicos = soma dos itens de serviço (mão de obra); valorPecas = soma das peças;
+  //   valorTotal = valorServicos + valorPecas (valor corrente da OS).
+  //   valorOrcado  = foto do valorTotal no último envio da proposta (só OS com orçamento).
+  //   valorAprovado = foto do valorTotal quando o cliente aprova (só OS com orçamento).
+  //   valorPago = soma dos pagamentos efetivamente recebidos (líquido de troco).
+  valorServicos     Decimal   @default(0) @map("ods_valor_servicos") @db.Decimal(12, 2)
+  valorPecas        Decimal   @default(0) @map("ods_valor_pecas") @db.Decimal(12, 2)
+  valorTotal        Decimal   @default(0) @map("ods_valor_total") @db.Decimal(12, 2)
+  valorOrcado       Decimal?  @map("ods_valor_orcado") @db.Decimal(12, 2)
+  valorAprovado     Decimal?  @map("ods_valor_aprovado") @db.Decimal(12, 2)
+  valorPago         Decimal   @default(0) @map("ods_valor_pago") @db.Decimal(12, 2)
+  situacaoOrcamento String?   @map("ods_situacao_orcamento") @db.VarChar(20) // pendente | enviado | aprovado | recusado
+
+  dataAbertura       DateTime  @default(now()) @map("ods_data_abertura") @db.Timestamptz
+  dataConclusao      DateTime? @map("ods_data_conclusao") @db.Timestamptz
+  dataCancelamento   DateTime? @map("ods_data_cancelamento") @db.Timestamptz
+  motivoCancelamento String?   @map("ods_motivo_cancelamento")
+  dataRetirada       DateTime? @map("ods_data_retirada") @db.Timestamptz
+  prazoRetirada      DateTime? @map("ods_prazo_retirada") @db.Timestamptz
+
+  dtCriacao     DateTime  @default(now()) @map("ods_dt_criacao") @db.Timestamptz
+  dtAtualizacao DateTime? @map("ods_dt_atualizacao") @db.Timestamptz
+
+  usuario     Usuario     @relation("OsCriador", fields: [usuarioId], references: [id])
+  tecnico     Usuario?    @relation("OsTecnico", fields: [tecnicoId], references: [id], map: "fk_os_tecnico")
+  equipamento Equipamento @relation(fields: [equipamentoId], references: [id])
+  cliente     Cliente     @relation(fields: [clienteId], references: [id])
+  tipoOs      TipoOs?     @relation(fields: [tipoOsId], references: [id])
+  statusOs    StatusOs    @relation(fields: [statusOsId], references: [id])
+  statusRetorno StatusOs? @relation("OsStatusRetorno", fields: [statusRetornoId], references: [id], map: "fk_os_status_retorno")
+
+  historicosStatusOs   HistoricoStatusOs[]
+  propostas            PropostaOs[]
+  reembolsos           Reembolso[]
+  imagens              Imagem[]
+  itensServicoOs       ItemServicoOs[]
+  pecasPorOs           PecaPorOs[]
+  vendas               Venda[]
+  movimentacoesEstoque MovimentacaoEstoque[]
+
+  @@index([tecnicoId], map: "idx_os_tecnico")
+  @@index([statusOsId], map: "idx_os_status")
+  @@map("tb_ordem_servico")
+}
+
+// ------------------------------------------------------------
+// TB_HISTORICO_STATUS_OS
+// ------------------------------------------------------------
+model HistoricoStatusOs {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @map("hso_id") @db.Uuid
+  osId        String   @map("tb_ordem_servico_ods_id") @db.Uuid
+  statusOsId  Int      @map("tb_status_os_sos_id")
+  usuarioId   String   @map("tb_usuario_usu_id") @db.Uuid
+  observacao  String?  @map("hso_observacao")
+  // "status" = mudança de status; demais valores = eventos relevantes da OS
+  // (ex.: tecnico_associado, servico_adicionado, proposta_enviada, orcamento_aprovado...).
+  evento      String   @default("status") @map("hso_evento") @db.VarChar(40)
+  dtAlteracao DateTime @default(now()) @map("hso_dt_alteracao") @db.Timestamptz
+
+  os       OrdemServico @relation(fields: [osId], references: [id], onDelete: Cascade)
+  statusOs StatusOs     @relation(fields: [statusOsId], references: [id])
+  usuario  Usuario      @relation(fields: [usuarioId], references: [id])
+
+  @@map("tb_historico_status_os")
+}
+
+// ------------------------------------------------------------
+// TB_IMAGEM
+// ------------------------------------------------------------
+model Imagem {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @map("ima_id") @db.Uuid
+  osId        String   @map("tb_ordem_servico_ods_id") @db.Uuid
+  url         String   @map("ima_url") @db.VarChar(500)
+  dataCriacao DateTime @default(now()) @map("ima_data_criacao") @db.Timestamptz
+
+  os OrdemServico @relation(fields: [osId], references: [id], onDelete: Cascade)
+
+  @@map("tb_imagem")
+}
+
+// ------------------------------------------------------------
+// TB_ITEM_SERVICO_OS
+// ------------------------------------------------------------
+model ItemServicoOs {
+  id            String @id @default(dbgenerated("gen_random_uuid()")) @map("ios_id") @db.Uuid
+  osId          String @map("tb_ordem_servico_ods_id") @db.Uuid
+  tipoServicoId Int    @map("tb_tipo_servico_tps_id")
+
+  descricao    String?  @map("ios_descricao")
+  valorUni     Decimal  @map("ios_valor_uni") @db.Decimal(12, 2)
+  quantidade   Int      @default(1) @map("ios_quantidade")
+  // ATENÇÃO: no SQL real (migration init) esta coluna é comum (DEFAULT 0), NÃO generated.
+  // A API grava valorUni * quantidade.
+  valorTotal   Decimal  @default(0) @map("ios_valor_total") @db.Decimal(12, 2)
+  // vigente | inclusao_pendente | remocao_pendente (alteração aguardando nova aprovação do cliente)
+  situacao     String   @default("vigente") @map("ios_situacao") @db.VarChar(20)
+  dataRegistro DateTime @default(now()) @map("ios_data_registro") @db.Timestamptz
+
+  os          OrdemServico @relation(fields: [osId], references: [id], onDelete: Cascade)
+  tipoServico TipoServico  @relation(fields: [tipoServicoId], references: [id])
+
+  @@map("tb_item_servico_os")
+}
+
+// ------------------------------------------------------------
+// TB_PECA_POR_OS
+// ------------------------------------------------------------
+model PecaPorOs {
+  id     String @id @default(dbgenerated("gen_random_uuid()")) @map("ppo_id") @db.Uuid
+  osId   String @map("tb_ordem_servico_ods_id") @db.Uuid
+  pecaId String @map("tb_peca_pec_id") @db.Uuid
+
+  qtd            Decimal  @map("ppo_qtd") @db.Decimal(10, 2)
+  valUniCusto    Decimal? @map("ppo_val_uni_custo") @db.Decimal(12, 2)
+  valUniCobrado  Decimal  @map("ppo_val_uni_cobrado") @db.Decimal(12, 2)
+  // ATENÇÃO: no SQL real (migration init) esta coluna é comum (DEFAULT 0), NÃO generated.
+  // A API grava qtd * valUniCobrado.
+  valorTotal     Decimal  @default(0) @map("ppo_valor_total") @db.Decimal(12, 2)
+  estoqueBaixado Boolean  @default(false) @map("ppo_estoque_baixado") // true após a baixa em tb_peca/tb_movimentacao_estoque
+  // peça sem cobrança: valor cobrado 0 (não altera o valor da OS)
+  cobrado        Boolean  @default(true) @map("ppo_cobrado")
+  justificativa  String?  @map("ppo_justificativa") // obrigatória quando o valor cobrado é informado manualmente
+  // vigente | inclusao_pendente | remocao_pendente (alteração aguardando nova aprovação do cliente)
+  situacao       String   @default("vigente") @map("ppo_situacao") @db.VarChar(20)
+  dtRegistro     DateTime @default(now()) @map("ppo_dt_registro") @db.Timestamptz
+
+  os   OrdemServico @relation(fields: [osId], references: [id], onDelete: Cascade)
+  peca Peca         @relation(fields: [pecaId], references: [id])
+
+  @@map("tb_peca_por_os")
+}
+
+// ------------------------------------------------------------
+// TB_STATUS_PAGAMENTO
+// ------------------------------------------------------------
+model StatusPagamento {
+  id        Int     @id @default(autoincrement()) @map("spg_id")
+  nome      String  @unique(map: "uq_status_pag_nome") @map("spg_nome") @db.VarChar(80)
+  descricao String? @map("spg_descricao") @db.VarChar(255)
+
+  pagamentos Pagamento[]
+
+  @@map("tb_status_pagamento")
+}
+
+// ------------------------------------------------------------
+// TB_FORMA_PAGAMENTO
+// ------------------------------------------------------------
+model FormaPagamento {
+  id          Int     @id @default(autoincrement()) @map("fpg_id")
+  nome        String  @unique(map: "uq_forma_pag_nome") @map("fpg_nome") @db.VarChar(60)
+  requerTroco Boolean @default(false) @map("fpg_requer_troco")
+  ativo       Boolean @default(true) @map("fpg_ativo")
+  // parcelamento só é aceito nas formas que o permitem (ex.: cartão de crédito), até maxParcelas (CHECK 1..48)
+  permiteParcelamento Boolean @default(false) @map("fpg_permite_parcelamento")
+  maxParcelas         Int     @default(1) @map("fpg_max_parcelas")
+
+  pagamentos Pagamento[]
+  despesas   Despesa[]
+  reembolsos Reembolso[]
+
+  @@map("tb_forma_pagamento")
+}
+
+// ------------------------------------------------------------
+// TB_VENDA
+// ------------------------------------------------------------
+model Venda {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @map("ven_id") @db.Uuid
+  usuarioId String  @map("tb_usuario_usu_id") @db.Uuid
+  osId      String? @map("tb_ordem_servico_ods_id") @db.Uuid
+  clienteId String? @map("tb_cliente_cli_id") @db.Uuid
+
+  numero             Int       @unique(map: "uq_venda_numero") @map("ven_numero") // atribuído pela API via contador da assistência
+  status             String    @default("aberta") @map("ven_status") @db.VarChar(50) // aberta | finalizada | cancelada
+  descontoTotal      Decimal   @default(0) @map("ven_desconto_total") @db.Decimal(12, 2)
+  valorSubtotal      Decimal   @default(0) @map("ven_valor_subtotal") @db.Decimal(12, 2)
+  valorTotal         Decimal   @default(0) @map("ven_valor_total") @db.Decimal(12, 2)
+  observacoes        String?   @map("ven_observacoes")
+  data               DateTime  @default(now()) @map("ven_data") @db.Timestamptz
+  dataCancelamento   DateTime? @map("ven_data_cancelamento") @db.Timestamptz
+  motivoCancelamento String?   @map("ven_motivo_cancelamento")
+  tipo               String    @map("ven_tipo") @db.Char(1) // A (avulsa) | O (ligada a OS)
+  dtAtualizacao      DateTime? @map("ven_dt_atualizacao") @db.Timestamptz
+
+  usuario Usuario       @relation(fields: [usuarioId], references: [id])
+  os      OrdemServico? @relation(fields: [osId], references: [id])
+  cliente Cliente?      @relation(fields: [clienteId], references: [id])
+
+  produtosVenda        ProdutoVenda[]
+  pagamentos           Pagamento[]
+  reembolsos           Reembolso[]
+  movimentacoesEstoque MovimentacaoEstoque[]
+
+  @@map("tb_venda")
+}
+
+// ------------------------------------------------------------
+// TB_PRODUTO_VENDA
+// ------------------------------------------------------------
+model ProdutoVenda {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @map("prv_id") @db.Uuid
+  vendaId   String @map("tb_venda_ven_id") @db.Uuid
+  produtoId String @map("tb_produto_pro_id") @db.Uuid
+
+  quantidade Int     @map("prv_quantidade")
+  valorUni   Decimal @map("prv_valor_uni") @db.Decimal(12, 2)
+  // GENERATED ALWAYS AS (prv_quantidade * prv_valor_uni) STORED — somente leitura.
+  valorTotal Decimal @default(0) @map("prv_valor_total") @db.Decimal(12, 2)
+
+  venda   Venda   @relation(fields: [vendaId], references: [id], onDelete: Cascade)
+  produto Produto @relation(fields: [produtoId], references: [id])
+
+  @@map("tb_produto_venda")
+}
+
+// ------------------------------------------------------------
+// TB_PAGAMENTO
+// ------------------------------------------------------------
+model Pagamento {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @map("pag_id") @db.Uuid
+  vendaId           String   @map("tb_venda_ven_id") @db.Uuid
+  formaPagamentoId  Int      @map("tb_forma_pagamento_fpg_id")
+  statusPagamentoId Int      @map("tb_status_pagamento_spg_id")
+  valorPago         Decimal  @map("pag_valor_pago") @db.Decimal(12, 2)
+  troco             Decimal  @default(0) @map("pag_troco") @db.Decimal(12, 2)
+  parcelas          Int      @default(1) @map("pag_parcelas")
+  data              DateTime @default(now()) @map("pag_data") @db.Timestamptz
+  // chave enviada pelo cliente em cada registro (todas as linhas do mesmo envio a compartilham):
+  // um reenvio com a mesma chave na mesma venda não grava os pagamentos novamente
+  chaveIdempotencia String?  @map("pag_chave_idempotencia") @db.VarChar(64)
+
+  venda           Venda           @relation(fields: [vendaId], references: [id])
+  formaPagamento  FormaPagamento  @relation(fields: [formaPagamentoId], references: [id])
+  statusPagamento StatusPagamento @relation(fields: [statusPagamentoId], references: [id])
+
+  reembolsos ReembolsoPagamento[]
+
+  @@index([vendaId, chaveIdempotencia], map: "idx_pagamento_chave")
+  @@map("tb_pagamento")
+}
+
+// ------------------------------------------------------------
+// TB_PROPOSTA_OS — versões da proposta enviadas ao cliente (nunca sobrescritas)
+// ------------------------------------------------------------
+model PropostaOs {
+  id     String @id @default(dbgenerated("gen_random_uuid()")) @map("pos_id") @db.Uuid
+  osId   String @map("tb_ordem_servico_ods_id") @db.Uuid
+  versao Int    @map("pos_versao")
+
+  // enviada | aprovada | recusada | substituida (alterada antes da decisão do cliente)
+  situacao      String   @map("pos_situacao") @db.VarChar(20)
+  // true quando altera um escopo já aprovado (ou o escopo da OS sem orçamento em andamento)
+  reaprovacao   Boolean  @default(false) @map("pos_reaprovacao")
+  valorServicos Decimal  @map("pos_valor_servicos") @db.Decimal(12, 2)
+  valorPecas    Decimal  @map("pos_valor_pecas") @db.Decimal(12, 2)
+  valorTotal    Decimal  @map("pos_valor_total") @db.Decimal(12, 2)
+  valorAnterior Decimal? @map("pos_valor_anterior") @db.Decimal(12, 2) // valor aprovado vigente no envio
+  itens         Json     @map("pos_itens") @db.JsonB // serviços e peças congelados no envio
+  motivo        String?  @map("pos_motivo") // motivo da alteração (reaprovação)
+  canal         String?  @map("pos_canal") @db.VarChar(20)
+
+  dtEnvio       DateTime  @default(now()) @map("pos_dt_envio") @db.Timestamptz
+  enviadaPorId  String    @map("tb_usuario_usu_id_envio") @db.Uuid
+  dtDecisao     DateTime? @map("pos_dt_decisao") @db.Timestamptz
+  decididaPorId String?   @map("tb_usuario_usu_id_decisao") @db.Uuid
+  motivoRecusa  String?   @map("pos_motivo_recusa")
+
+  // decisão da assistência após a recusa: reenviar | cancelar | manter_anterior
+  decisaoRecusa     String?   @map("pos_decisao_recusa") @db.VarChar(20)
+  decisaoObservacao String?   @map("pos_decisao_observacao")
+  dtDecisaoRecusa   DateTime? @map("pos_dt_decisao_recusa") @db.Timestamptz
+
+  // avaliação técnica: o escopo aprovado anteriormente é viável sem os itens recusados?
+  viavelSemAdicionais      Boolean?  @map("pos_viavel_sem_adicionais")
+  viabilidadeJustificativa String?   @map("pos_viabilidade_justificativa")
+  viabilidadePorId         String?   @map("tb_usuario_usu_id_viabilidade") @db.Uuid
+  dtViabilidade            DateTime? @map("pos_dt_viabilidade") @db.Timestamptz
+
+  os             OrdemServico @relation(fields: [osId], references: [id], onDelete: Cascade)
+  enviadaPor     Usuario      @relation("PropostaEnviadaPor", fields: [enviadaPorId], references: [id])
+  decididaPor    Usuario?     @relation("PropostaDecididaPor", fields: [decididaPorId], references: [id])
+  viabilidadePor Usuario?     @relation("PropostaViabilidadePor", fields: [viabilidadePorId], references: [id])
+
+  @@unique([osId, versao], map: "uq_proposta_os_versao")
+  @@map("tb_proposta_os")
+}
+
+// ------------------------------------------------------------
+// TB_REEMBOLSO — devolução ao cliente (registro próprio; os pagamentos originais não são alterados)
+// ------------------------------------------------------------
+model Reembolso {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @map("rem_id") @db.Uuid
+  vendaId          String   @map("tb_venda_ven_id") @db.Uuid
+  osId             String?  @map("tb_ordem_servico_ods_id") @db.Uuid
+  formaPagamentoId Int      @map("tb_forma_pagamento_fpg_id")
+  usuarioId        String   @map("tb_usuario_usu_id") @db.Uuid
+  valor            Decimal  @map("rem_valor") @db.Decimal(12, 2)
+  motivo           String   @map("rem_motivo")
+  data             DateTime @default(now()) @map("rem_data") @db.Timestamptz
+
+  venda          Venda          @relation(fields: [vendaId], references: [id])
+  os             OrdemServico?  @relation(fields: [osId], references: [id])
+  formaPagamento FormaPagamento @relation(fields: [formaPagamentoId], references: [id])
+  usuario        Usuario        @relation(fields: [usuarioId], references: [id])
+
+  pagamentos ReembolsoPagamento[]
+
+  @@index([vendaId], map: "idx_reembolso_venda")
+  @@map("tb_reembolso")
+}
+
+// parcela do reembolso atribuída a cada recebimento de origem
+model ReembolsoPagamento {
+  id          String  @id @default(dbgenerated("gen_random_uuid()")) @map("rpg_id") @db.Uuid
+  reembolsoId String  @map("tb_reembolso_rem_id") @db.Uuid
+  pagamentoId String  @map("tb_pagamento_pag_id") @db.Uuid
+  valor       Decimal @map("rpg_valor") @db.Decimal(12, 2)
+
+  reembolso Reembolso @relation(fields: [reembolsoId], references: [id], onDelete: Cascade)
+  pagamento Pagamento @relation(fields: [pagamentoId], references: [id])
+
+  @@index([pagamentoId], map: "idx_reembolso_pagamento")
+  @@map("tb_reembolso_pagamento")
+}
+
+// ------------------------------------------------------------
+// TB_MOVIMENTACAO_ESTOQUE
+// ------------------------------------------------------------
+model MovimentacaoEstoque {
+  id                 String  @id @default(dbgenerated("gen_random_uuid()")) @map("mve_id") @db.Uuid
+  tipoMovimentacaoId Int     @map("tb_tipo_movimentacao_tmv_id")
+  produtoId          String? @map("tb_produto_pro_id") @db.Uuid
+  pecaId             String? @map("tb_peca_pec_id") @db.Uuid
+  fornecedorId       String? @map("tb_fornecedor_for_id") @db.Uuid
+  osId               String? @map("tb_ordem_servico_ods_id") @db.Uuid
+  vendaId            String? @map("tb_venda_ven_id") @db.Uuid
+  usuarioId          String  @map("tb_usuario_usu_id") @db.Uuid
+
+  quantidade     Int      @map("mve_quantidade")
+  custoUnitario  Decimal? @map("mve_custo_unitario") @db.Decimal(12, 2)
+  // GENERATED ALWAYS AS (mve_quantidade * mve_custo_unitario) STORED — somente leitura.
+  custoTotal     Decimal  @default(0) @map("mve_custo_total") @db.Decimal(12, 2)
+  obs            String?  @map("mve_obs")
+  dtMovimentacao DateTime @default(now()) @map("mve_dt_movimentacao") @db.Timestamptz
+
+  tipoMovimentacao TipoMovimentacao @relation(fields: [tipoMovimentacaoId], references: [id])
+  produto          Produto?         @relation(fields: [produtoId], references: [id])
+  peca             Peca?            @relation(fields: [pecaId], references: [id])
+  fornecedor       Fornecedor?      @relation(fields: [fornecedorId], references: [id])
+  os               OrdemServico?    @relation(fields: [osId], references: [id])
+  venda            Venda?           @relation(fields: [vendaId], references: [id])
+  usuario          Usuario          @relation(fields: [usuarioId], references: [id])
+
+  @@map("tb_movimentacao_estoque")
+}
+
+// ------------------------------------------------------------
+// TB_DESPESA
+// ------------------------------------------------------------
+model Despesa {
+  id               String @id @default(dbgenerated("gen_random_uuid()")) @map("des_id") @db.Uuid
+  usuarioId        String @map("tb_usuario_usu_id") @db.Uuid
+  formaPagamentoId Int    @map("tb_forma_pagamento_fpg_id")
+
+  categoria     String    @map("des_categoria") @db.VarChar(80)
+  descricao     String    @map("des_descricao") @db.VarChar(255)
+  valor         Decimal   @map("des_valor") @db.Decimal(12, 2)
+  dataDespesa   DateTime  @default(now()) @map("des_data") @db.Timestamptz
+  documento     String?   @map("des_documento") @db.VarChar(100)
+  observacoes   String?   @map("des_observacoes")
+  dtCriacao     DateTime  @default(now()) @map("des_dt_criacao") @db.Timestamptz
+  dtAtualizacao DateTime? @map("des_dt_atualizacao") @db.Timestamptz
+
+  usuario        Usuario        @relation(fields: [usuarioId], references: [id])
+  formaPagamento FormaPagamento @relation(fields: [formaPagamentoId], references: [id])
+
+  @@index([dataDespesa], map: "idx_despesa_data")
+  @@index([categoria, dataDespesa], map: "idx_despesa_categoria_data")
+  @@index([usuarioId, dataDespesa], map: "idx_despesa_usuario_data")
+  @@map("tb_despesa")
+}
+
+// ------------------------------------------------------------
+// TB_LOG
+// ------------------------------------------------------------
+model Log {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @map("log_id") @db.Uuid
+  usuarioId String? @map("tb_usuario_usu_id") @db.Uuid
+
+  modulo       String?  @map("log_modulo") @db.VarChar(100)
+  operacao     String?  @map("log_operacao") @db.VarChar(100)
+  entidade     String?  @map("log_entidade") @db.VarChar(100)
+  origemDesc   String?  @map("log_origem_desc")
+  dadosAntigos Json?    @map("log_dados_antigos") @db.JsonB
+  dadosNovos   Json?    @map("log_dados_novos") @db.JsonB
+  dataHora     DateTime @default(now()) @map("log_data_hora") @db.Timestamptz
+
+  usuario Usuario? @relation(fields: [usuarioId], references: [id])
+
+  @@map("tb_log")
+}
+
+// ------------------------------------------------------------
+// TB_NOTIFICACAO
+// ------------------------------------------------------------
+model Notificacao {
+  id        String @id @default(dbgenerated("gen_random_uuid()")) @map("not_id") @db.Uuid
+  clienteId String @map("tb_cliente_cli_id") @db.Uuid
+
+  tipo        String?   @map("not_tipo") @db.VarChar(80)
+  canal       String    @map("not_canal") @db.VarChar(50) // email | sms | whatsapp | push
+  titulo      String?   @map("not_titulo") @db.VarChar(255)
+  mensagem    String?   @map("not_mensagem")
+  statusEnvio String    @default("pendente") @map("not_status_envio") @db.VarChar(50) // pendente | enviado | falhou
+  dataEnvio   DateTime? @map("not_data_envio") @db.Timestamptz
+
+  cliente Cliente @relation(fields: [clienteId], references: [id])
+
+  // Índice parcial IDX_NOTIFICACAO_PENDENTE (WHERE not_status_envio = 'pendente')
+  // precisa ser criado via SQL customizado.
+  @@map("tb_notificacao")
+}
+
+// ============================================================
+// SQL customizado necessário após `prisma migrate dev` / `deploy`
+// (não representável no Prisma Schema — manter em migration.sql
+// ou aplicar via `prisma db execute` num passo pós-migração):
+//
+// 1. CREATE EXTENSION IF NOT EXISTS pgcrypto;
+// 2. Função FN_DOCUMENTO_VALIDO(...) e os CHECKs que a usam
+//    (CK_ASS_CNPJ_VALIDO, CK_CLIENTE_DOC_VALIDO, CK_FORNECEDOR_CNPJ_VALIDO).
+// 3. Demais CHECK constraints de formato/coerência (regex de email,
+//    CEP, telefone; CK_*_COERENTE; CK_*_DATAS_COERENTES etc.).
+// 4. Índices únicos parciais (WHERE ... IS NOT NULL / WHERE status),
+//    agora sem a coluna de tenant:
+//    UQ_CLIENTE_DOC, UQ_EQUIPAMENTO_IMEI, UQ_FORNECEDOR_CNPJ,
+//    UQ_PECA_COD, UQ_PRODUTO_COD,
+//    IDX_NOTIFICACAO_PENDENTE.
+// ============================================================

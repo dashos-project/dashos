@@ -1,0 +1,2 @@
+# Garante que arquivos de texto usem LF (padrão em desenvolvimento web)
+* text=auto eol=lf

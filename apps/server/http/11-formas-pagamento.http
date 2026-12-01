@@ -1,0 +1,19 @@
+# =============================================================================
+#  FORMAS DE PAGAMENTO  —  /formas-pagamento
+# =============================================================================
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+
+@baseUrl = http://localhost:3333
+
+
+### Listar formas de pagamento
+# GET /formas-pagamento — lista paginada, ordenada por nome.
+#
+# Query:
+#   pagina  int     opcional  padrão 1
+#   limite  int     opcional  padrão 20, máx. 100
+#   ativo   bool    opcional  "true" | "false"
+#
+# Respostas: 200 { itens, total, pagina, limite } | 400 validação | 401 | 403
+GET {{baseUrl}}/formas-pagamento?pagina=1&limite=20&ativo=true
+Authorization: Bearer {{token}}

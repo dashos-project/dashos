@@ -1,0 +1,179 @@
+# =============================================================================
+#  AUTENTICAÇÃO E USUÁRIO
+# =============================================================================
+#  Fluxo: o Admin cadastra o usuário (sign-up) e repassa a senha temporária →
+#  o usuário faz login (sign-in) e troca a senha (PATCH /usuario/senha) →
+#  faz login de novo e copia o "token" para a variável @token dos demais .http.
+#
+#  Rotas protegidas exigem o header:  Authorization: Bearer <token>
+#  Perfis permitidos: Admin, Tecnico. Token expira em 1 dia.
+#  Logout e troca/redefinição de senha revogam todos os tokens já emitidos.
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJ2ZXJzYW8iOjgsImVzY29wbyI6ImNvbXBsZXRvIiwiaWF0IjoxNzkzNDI2MTM3LCJleHAiOjE3OTM1MTI1Mzd9.jPpwPrIrYD66VQwfvdyhFBFJXUf-7IWNIHsMj7gHYUU
+
+### Cadastrar usuário
+# POST /sign-up — cria um novo usuário. Somente Admin.
+# O sistema gera uma senha temporária, devolvida UMA vez em "senhaTemporaria";
+# o usuário é obrigado a trocá-la no primeiro login.
+#
+# Body:
+#   perfilId      number  obrigatório  id do perfil (tb_perfil)
+#   nomeCompleto  string  obrigatório  mín. 3 caracteres
+#   email         string  obrigatório  e-mail válido
+#   telefone      string  opcional     máx. 20 caracteres
+#   ativo         boolean opcional     padrão true
+#
+# Respostas: 201 { usuario, senhaTemporaria } | 401/403 não autorizado | 409 usuário já existe
+POST {{baseUrl}}/sign-up
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "perfilId": 2,
+    "nomeCompleto": "Leandro José de Oliveira",
+    "email": "leandro.oliveira@gmail.com",
+    "telefone": "(11) 91456-0863"
+}
+
+
+### Login
+# POST /sign-in — autentica e retorna { usuario: { email }, token, trocarSenha }. Rota pública.
+# trocarSenha = true: o token é restrito (15 min) e só acessa PATCH /usuario/senha
+# e POST /logout; as demais rotas respondem 403 até a senha ser trocada.
+#
+# Body:
+#   email  string  obrigatório  e-mail válido
+#   senha  string  obrigatório  mín. 6 caracteres
+#
+# Respostas: 200 ok | 401 credenciais inválidas
+POST {{baseUrl}}/sign-in
+Content-Type: application/json
+
+{
+    "email": "pedro.oliveira@gmail.com",
+    "senha": "nova-senha-123"
+}
+
+### Usuário logado
+# GET /usuario — retorna os dados do usuário dono do token.
+#
+# Sem parâmetros (o usuário é identificado pelo token).
+#
+# Respostas: 200 ok | 401 não autorizado | 404 não encontrado
+GET {{baseUrl}}/usuario
+Authorization: Bearer {{token}}
+
+
+### Trocar senha (inclusive a temporária do primeiro acesso)
+# PATCH /usuario/senha — aceita o token restrito do primeiro acesso.
+# Encerra todas as sessões: faça login de novo com a senha nova.
+#
+# Body:
+#   senhaAtual  string  obrigatório
+#   novaSenha   string  obrigatório  6 a 72 caracteres, diferente da atual
+#
+# Respostas: 204 ok | 400 validação | 401 senha atual incorreta / não autorizado | 422 senha igual à atual
+PATCH {{baseUrl}}/usuario/senha
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "senhaAtual": "nova-senha-123",
+    "novaSenha": "nova-senha-123"
+}
+
+
+### Logout
+# POST /logout — revoga todos os tokens do usuário (todos os dispositivos).
+#
+# Respostas: 204 ok | 401 não autorizado
+POST {{baseUrl}}/logout
+Authorization: Bearer {{token}}
+
+
+### Recuperação de senha — solicitar código
+# POST /senha/esqueci — envia um código de 6 dígitos (válido por 15 min) ao e-mail.
+# Responde 204 mesmo se o e-mail não existir. Pedir um novo código invalida o anterior.
+# Sem provedor de e-mail configurado, o código aparece no console (fora de produção).
+#
+# Body:
+#   email  string  obrigatório  e-mail válido
+#
+# Respostas: 204 ok | 400 validação | 429 muitas tentativas
+POST {{baseUrl}}/senha/esqueci
+Content-Type: application/json
+
+{
+    "email": "vitor.vb.brito@gmail.com"
+}
+
+
+### Recuperação de senha — redefinir
+# POST /senha/redefinir — valida o código e define a nova senha. Após 5 erros
+# o código é invalidado. Encerra todas as sessões do usuário.
+#
+# Body:
+#   email      string  obrigatório  e-mail válido
+#   codigo     string  obrigatório  6 dígitos
+#   novaSenha  string  obrigatório  6 a 72 caracteres
+#
+# Respostas: 204 ok | 400 código inválido ou expirado / validação | 429 muitas tentativas
+POST {{baseUrl}}/senha/redefinir
+Content-Type: application/json
+
+{
+    "email": "vitor.vb.brito@gmail.com",
+    "codigo": "508958",
+    "novaSenha": "32254947"
+}
+
+### Usuários — listar (Admin)
+# GET /usuarios — lista paginada, ordenada por nome. Nunca retorna senha.
+#
+# Query:
+#   pagina    number   opcional  padrão 1
+#   limite    number   opcional  padrão 20, máx. 100
+#   busca     string   opcional  nome ou e-mail (parcial)
+#   ativo     boolean  opcional  true | false
+#   perfilId  number   opcional
+#
+# Respostas: 200 { itens, total, pagina, limite } | 400 validação | 401 | 403
+GET {{baseUrl}}/usuarios?pagina=1&limite=20
+Authorization: Bearer {{token}}
+
+
+### Usuários — buscar por id (Admin)
+# Respostas: 200 { usuario } | 400 id inválido | 401 | 403 | 404 não encontrado
+GET {{baseUrl}}/usuarios/482872c5-73da-4d6c-8fca-c12a20ad5697
+Authorization: Bearer {{token}}
+
+
+### Usuários — atualizar (Admin)
+# PATCH /usuarios/:id — altera perfil, nome, telefone e status. E-mail e senha não são alterados aqui.
+# Desativar revoga o acesso imediatamente. Não é possível desativar a si mesmo nem alterar o próprio perfil.
+#
+# Body (ao menos um campo):
+#   perfilId      number   opcional  id do perfil (tb_perfil)
+#   nomeCompleto  string   opcional  mín. 3, máx. 150 caracteres
+#   telefone      string   opcional  máx. 20 caracteres; null remove
+#   ativo         boolean  opcional
+#
+# Respostas: 200 { usuario } | 400 validação | 401 | 403 | 404 usuário/perfil não encontrado | 422 alterar o próprio acesso
+PATCH {{baseUrl}}/usuarios/2389ddc2-2f0c-4570-b795-916d8839f7b8
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+    "ativo": false
+}
+
+
+### Usuários — remover (Admin)
+# DELETE /usuarios/:id — só remove usuários sem registros vinculados (OS, vendas,
+# estoque, despesas, logs); nesses casos, desative-o. Não é possível remover a si mesmo.
+#
+# Respostas: 204 ok | 400 id inválido | 401 | 403 | 404 não encontrado | 409 em uso | 422 remover a si mesmo
+DELETE {{baseUrl}}/usuarios/2389ddc2-2f0c-4570-b795-916d8839f7b8
+Authorization: Bearer {{token}}

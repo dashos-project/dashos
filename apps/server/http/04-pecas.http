@@ -1,0 +1,121 @@
+# =============================================================================
+#  PEÇAS  —  /pecas
+# =============================================================================
+#  Catálogo de peças. O saldo só é informado no cadastro (estoqueInicial); depois
+#  muda apenas por movimentações de estoque (manuais, OS ou vendas).
+#  O precoVenda é usado como valor padrão ao adicionar a peça a uma OS.
+#
+#  Todas as rotas exigem token (perfis Admin ou Tecnico). O id da peça é UUID.
+#  Troque @pecaId pelo id retornado no "Criar".
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2MDE5MDUsImV4cCI6MTc5MjY4ODMwNX0.t5opv-z9zfg4leKBT7PlkcOXjHsoiEmIMXzVl4_4BA4
+@pecaId = f0927868-c39d-46cd-afe2-e75e75c3a55a
+@fornecedorId = 088f44be-50ca-4e7a-9703-8e7a2ce4aaf9
+
+
+### Criar peça
+# POST /pecas — cadastra uma nova peça.
+#
+# Body:
+#   nome              string  obrigatório  3 a 150 caracteres
+#   cod               string  opcional     1 a 50 (único, sem diferenciar maiúsculas); omitido → próximo PEC-000000
+#   desc              string  opcional
+#   fornecedorId      uuid    opcional     fornecedor existente
+#   marcaCompativel   string  opcional     máx. 80
+#   modeloCompativel  string  opcional     máx. 80
+#   precoCusto        number  opcional     >= 0
+#   precoVenda        number  opcional     >= 0
+#   estoqueMinimo     int     opcional     >= 0
+#   localizacao       string  opcional     máx. 80
+#   estoqueInicial    int     opcional     0 a 100000; > 0 gera a movimentação "Estoque inicial"
+#
+# Respostas: 201 criado | 404 fornecedor não encontrado | 409 peça já existe
+POST {{baseUrl}}/pecas
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "cod": "TELA-S21",
+    "nome": "Tela Galaxy S21",
+    "marcaCompativel": "Samsung",
+    "modeloCompativel": "Galaxy S21",
+    "precoCusto": 320.00,
+    "precoVenda": 480.00,
+    "estoqueMinimo": 2,
+    "localizacao": "Gaveta A3"
+}
+
+
+### Listar peças
+# GET /pecas — lista paginada.
+#
+# Query:
+#   pagina        int     opcional  padrão 1
+#   limite        int     opcional  padrão 20, máx. 100
+#   busca         string  opcional  procura em nome, código, marca e modelo compatíveis
+#   ativo         bool    opcional  "true" | "false"
+#   fornecedorId  uuid    opcional  filtra pelo fornecedor
+#   situacaoEstoque  string opcional  normal | baixo | sem_estoque (várias separadas por vírgula)
+#   ordem         string  opcional  nome_asc (padrão) | nome_desc | codigo_asc | codigo_desc | estoque_asc | estoque_desc
+GET {{baseUrl}}/pecas?pagina=1&limite=10&ativo=true&busca=tela
+Authorization: Bearer {{token}}
+
+
+### Buscar peça por id
+# GET /pecas/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 200 ok | 404 não encontrada
+GET {{baseUrl}}/pecas/{{pecaId}}
+Authorization: Bearer {{token}}
+
+
+### Atualizar peça
+# PATCH /pecas/:id — atualização parcial (envie ao menos um campo).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (todos opcionais):
+#   qualquer campo do "Criar peça" (mesmas regras)
+#   ativo  bool  ativa/inativa a peça
+#
+# Respostas: 200 ok | 404 peça ou fornecedor não encontrado | 409 já existe
+PATCH {{baseUrl}}/pecas/{{pecaId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "precoVenda": 499.90,
+    "estoqueMinimo": 3,
+    "fornecedorId": "{{fornecedorId}}"
+}
+
+
+### Excluir peça
+# DELETE /pecas/:id
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 204 excluída | 404 não encontrada | 409 peça em uso
+DELETE {{baseUrl}}/pecas/{{pecaId}}
+Authorization: Bearer {{token}}
+
+
+### Resumo do estoque (peças)
+# GET /pecas/resumo — indicadores dos itens ATIVOS (uma consulta agregada).
+#   total, disponiveis (saldo > 0), semEstoque (saldo 0), estoqueBaixo (0 < saldo <= mínimo, mínimo > 0),
+#   unidades, custoTotal (saldo × custo), itensSemCusto, valorVenda (saldo × preço > 0), itensSemPreco
+GET {{baseUrl}}/pecas/resumo
+Authorization: Bearer {{token}}
+
+
+### Próximo código sugerido
+# GET /pecas/proximo-codigo — PEC-000000 seguinte ao maior código da sequência. Não reserva o código.
+GET {{baseUrl}}/pecas/proximo-codigo
+Authorization: Bearer {{token}}

@@ -1,0 +1,92 @@
+# =============================================================================
+#  TIPOS DE SERVIÇO  —  /tipos-servico
+# =============================================================================
+#  Catálogo de serviços oferecidos (ex.: troca de tela). O precoBase é usado
+#  como valor padrão quando um serviço é adicionado a uma OS sem valorUni.
+#
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+#  O id do tipo de serviço é numérico (inteiro).
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2MDE5MDUsImV4cCI6MTc5MjY4ODMwNX0.t5opv-z9zfg4leKBT7PlkcOXjHsoiEmIMXzVl4_4BA4
+@tipoServicoId = 1
+
+
+### Criar tipo de serviço
+# POST /tipos-servico — cadastra um novo tipo de serviço.
+#
+# Body:
+#   nome                string  obrigatório  3 a 120 caracteres (único)
+#   descricao           string  opcional
+#   precoBase           number  opcional     >= 0
+#   prazoEstimadoHoras  int     opcional     > 0
+#   garantiaDias        int     opcional     >= 0
+#
+# Respostas: 201 criado | 409 nome já existe
+POST {{baseUrl}}/tipos-servico
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "nome": "Troca de tela",
+    "descricao": "Substituição do display",
+    "precoBase": 250.00,
+    "prazoEstimadoHoras": 48,
+    "garantiaDias": 90
+}
+
+
+### Listar tipos de serviço
+# GET /tipos-servico — lista paginada.
+#
+# Query:
+#   pagina  int     opcional  padrão 1
+#   limite  int     opcional  padrão 20, máx. 100
+#   busca   string  opcional  filtra pelo nome (contém, sem diferenciar maiúsculas)
+#   ativo   bool    opcional  "true" | "false"
+GET {{baseUrl}}/tipos-servico?pagina=1&limite=10&ativo=true&busca=tela
+Authorization: Bearer {{token}}
+
+
+### Buscar tipo de serviço por id
+# GET /tipos-servico/:id
+#
+# Path:
+#   id  int  obrigatório
+#
+# Respostas: 200 ok | 404 não encontrado
+GET {{baseUrl}}/tipos-servico/{{tipoServicoId}}
+Authorization: Bearer {{token}}
+
+
+### Atualizar tipo de serviço
+# PATCH /tipos-servico/:id — atualização parcial (envie ao menos um campo).
+#
+# Path:
+#   id  int  obrigatório
+#
+# Body (todos opcionais):
+#   nome, descricao, precoBase, prazoEstimadoHoras, garantiaDias  (mesmas regras do criar)
+#   ativo  bool  ativa/inativa o tipo de serviço
+#
+# Respostas: 200 ok | 404 não encontrado | 409 nome já existe
+PATCH {{baseUrl}}/tipos-servico/{{tipoServicoId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "precoBase": 280.00,
+    "descricao": "Troca de tela com garantia"
+}
+
+
+### Excluir tipo de serviço
+# DELETE /tipos-servico/:id
+#
+# Path:
+#   id  int  obrigatório
+#
+# Respostas: 204 excluído | 404 não encontrado | 409 em uso por alguma OS
+DELETE {{baseUrl}}/tipos-servico/{{tipoServicoId}}
+Authorization: Bearer {{token}}

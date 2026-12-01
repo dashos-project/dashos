@@ -1,0 +1,464 @@
+# =============================================================================
+#  ORDENS DE SERVIÇO  —  /ordens-servico
+# =============================================================================
+#  Todas as rotas exigem token (perfis Admin ou Tecnico). Ids de OS, itens,
+#  clientes, equipamentos e técnicos são UUID.
+#
+#  tipoOsId = id do tipo em tb_tipo_os. Os status são resolvidos pelo NOME
+#  em tb_status_os. Existem dois fluxos, conforme o tipo de OS:
+#
+#    Sem orçamento:  Aberta → iniciar-execucao → Em execução → marcar-pronto
+#                    → Pagamento → confirmar-pagamento → Ag. Entrega → entregar → Finalizado
+#
+#    Com orçamento:  Aberta → iniciar-diagnostico → Em diagnóstico
+#                    → enviar-proposta → Ag. aprovação → aprovar-orcamento
+#                    → Em execução → iniciar-manutencao → marcar-pronto
+#                    → Pagamento → confirmar-pagamento → Ag. Entrega → entregar → Finalizado
+#
+#  Serviços e peças só podem ser alterados enquanto a OS estiver editável
+#  (sem orçamento: Aberta/Em execução; com orçamento: até a aprovação).
+#  Cancelar é permitido em qualquer etapa não encerrada (na etapa Pagamento,
+#  somente Admin).
+#
+#  Valores monetários: número em reais, no máximo 2 casas decimais.
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJ2ZXJzYW8iOjgsImVzY29wbyI6ImNvbXBsZXRvIiwiaWF0IjoxNzkzNDI2MTM3LCJleHAiOjE3OTM1MTI1Mzd9.jPpwPrIrYD66VQwfvdyhFBFJXUf-7IWNIHsMj7gHYUU
+
+@clienteId = 81db6b7d-562d-4c05-a281-8900d2c2a1ca
+@equipamentoId = 50ecc1d0-0b7e-478e-8de8-231e71896d68
+@tecnicoId = 61cf7e32-4af0-45ec-afdf-28a8d23fc00e
+@pecaId = f0927868-c39d-46cd-afe2-e75e75c3a55a
+
+# OS usada nas rotas abaixo (troque pelo id retornado no "Criar OS")
+@osId = 6e26dd5f-a8a4-4675-9a76-8fe10112be8f
+# id do serviço dentro da OS (retornado ao adicionar/listar serviços da OS)
+@itemServicoId = 6874c74b-7215-47e6-99cc-7b12d67b9f90
+# id da linha de peça dentro da OS (retornado ao adicionar peça)
+@linhaPecaId = abb81a99-892b-4268-a097-8f60eff27030
+
+
+# -----------------------------------------------------------------------------
+#  CRIAÇÃO
+# -----------------------------------------------------------------------------
+
+### Revisar OS (não grava)
+# POST /ordens-servico/revisao — valida os dados e devolve a prévia da OS
+# (totais, cliente, equipamento etc.) SEM persistir. Mesmo corpo do "Criar OS".
+#
+# Body:
+#   clienteId      uuid      obrigatório
+#   equipamentoId  uuid      obrigatório
+#   tipoOsId       int       obrigatório  id em tb_tipo_os
+#   problema       string    obrigatório  3 a 5000 caracteres (problema relatado)
+#   acessorios     string    opcional     máx. 500
+#   observacoes    string    opcional     máx. 5000
+#   prazoAcordado  datetime  opcional     ISO 8601, ex.: "2030-01-10T18:00:00Z"
+#   tecnicoId      uuid      opcional     técnico responsável
+#   servicos       array     opcional     padrão [], máx. 50 itens:
+#       tipoServicoId  int     obrigatório
+#       quantidade     int     opcional  padrão 1, máx. 1000
+#       valorUni       number  opcional  se omitido, usa o precoBase do tipo de serviço
+#       descricao      string  opcional  máx. 1000
+#
+# Respostas: 200 prévia | 404 cliente/equipamento/tipo de serviço não encontrado
+POST {{baseUrl}}/ordens-servico/revisao
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "clienteId": "{{clienteId}}",
+    "equipamentoId": "{{equipamentoId}}",
+    "tipoOsId": 2,
+    "acessorios": "Capa e carregador",
+    "problema": "Tela quebrada",
+    "observacoes": "Cliente com pressa",
+    "prazoAcordado": "2030-01-10T18:00:00Z",
+    "tecnicoId": "{{tecnicoId}}",
+    "servicos": [
+        { "tipoServicoId": 1, "quantidade": 1, "valorUni": 250.00 }
+    ]
+}
+
+
+### Criar OS
+# POST /ordens-servico — confirma e grava a OS (transacional) com status inicial "Aberta".
+#
+# Body: idêntico ao "Revisar OS" (ver acima).
+#
+# Respostas: 201 criada | 404 cliente/equipamento/tipo de serviço não encontrado
+POST {{baseUrl}}/ordens-servico
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "clienteId": "{{clienteId}}",
+    "equipamentoId": "{{equipamentoId}}",
+    "tipoOsId": 2,
+    "problema": "Tela quebrada",
+    "servicos": [
+        { "tipoServicoId": 1, "quantidade": 1 }
+    ]
+}
+
+
+# -----------------------------------------------------------------------------
+#  CONSULTA
+# -----------------------------------------------------------------------------
+
+### Listar OS
+# GET /ordens-servico — lista paginada.
+#
+# Query:
+#   pagina         int     opcional  padrão 1
+#   limite         int     opcional  padrão 20, máx. 100
+#   busca          string  opcional  número da OS ("12" ou "OS-000012"), nome do cliente,
+#                                    modelo ou série/IMEI do equipamento
+#   statusOsId     int     opcional
+#   tipoOsId       int     opcional
+#   tecnicoId      uuid    opcional
+#   clienteId      uuid    opcional
+#   equipamentoId  uuid    opcional
+GET {{baseUrl}}/ordens-servico?pagina=1&limite=10&busca=OS-000002
+Authorization: Bearer {{token}}
+
+
+### Buscar OS por id
+# GET /ordens-servico/:id — detalhe completo da OS (itens, totais, histórico e
+# ações disponíveis na etapa atual).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 200 ok | 404 não encontrada
+GET {{baseUrl}}/ordens-servico/{{osId}}
+Authorization: Bearer {{token}}
+
+
+### Imprimir OS
+# GET /ordens-servico/:id/impressao — retorna a OS em HTML pronto para impressão.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Respostas: 200 text/html | 404 não encontrada
+GET {{baseUrl}}/ordens-servico/{{osId}}/impressao
+Authorization: Bearer {{token}}
+
+
+# -----------------------------------------------------------------------------
+#  DIAGNÓSTICO
+# -----------------------------------------------------------------------------
+
+### Atualizar diagnóstico
+# PATCH /ordens-servico/:id/diagnostico — grava o laudo e/ou observações técnicas.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (informe ao menos um):
+#   laudoTecnico         string  opcional  máx. 10000
+#   observacoesTecnicas  string  opcional  máx. 10000
+PATCH {{baseUrl}}/ordens-servico/{{osId}}/diagnostico
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "laudoTecnico": "Display danificado",
+    "observacoesTecnicas": "Placa ok"
+}
+
+
+# -----------------------------------------------------------------------------
+#  SERVIÇOS DA OS
+# -----------------------------------------------------------------------------
+
+### Adicionar serviço
+# POST /ordens-servico/:id/servicos — adiciona um serviço à OS e recalcula os totais.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body:
+#   tipoServicoId  int     obrigatório
+#   quantidade     int     opcional  padrão 1, máx. 1000
+#   valorUni       number  opcional  se omitido, usa o precoBase do tipo de serviço
+#   descricao      string  opcional  máx. 1000
+#
+# Respostas: 201 adicionado | 404 tipo de serviço não encontrado
+POST {{baseUrl}}/ordens-servico/{{osId}}/servicos
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "tipoServicoId": 2,
+    "quantidade": 1,
+    "valorUni": 180.00
+}
+
+
+### Atualizar serviço
+# PATCH /ordens-servico/:id/servicos/:itemId — altera um serviço da OS.
+#
+# Path:
+#   id      uuid  obrigatório  id da OS
+#   itemId  uuid  obrigatório  id do serviço na OS
+#
+# Body (informe ao menos um):
+#   descricao   string  opcional  máx. 1000
+#   valorUni    number  opcional
+#   quantidade  int     opcional  1 a 1000
+PATCH {{baseUrl}}/ordens-servico/{{osId}}/servicos/{{itemServicoId}}
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "valorUni": 200.00
+} 
+
+
+### Remover serviço
+# DELETE /ordens-servico/:id/servicos/:itemId — remove um serviço da OS.
+#
+# Path:
+#   id      uuid  obrigatório  id da OS
+#   itemId  uuid  obrigatório  id do serviço na OS
+DELETE {{baseUrl}}/ordens-servico/{{osId}}/servicos/{{itemServicoId}}
+Authorization: Bearer {{token}}
+
+
+# -----------------------------------------------------------------------------
+#  PEÇAS DA OS
+# -----------------------------------------------------------------------------
+
+### Adicionar peça
+# POST /ordens-servico/:id/pecas — adiciona uma peça à OS (movimenta o estoque).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body:
+#   pecaId         uuid    obrigatório
+#   quantidade     int     obrigatório  1 a 1000
+#   valorUnitario  number  opcional     se omitido, usa o precoVenda da peça
+#
+# Respostas: 201 adicionada | 404 peça não encontrada | 422 peça inativa
+POST {{baseUrl}}/ordens-servico/{{osId}}/pecas
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "pecaId": "{{pecaId}}",
+    "quantidade": 1
+}
+
+
+### Remover peça
+# DELETE /ordens-servico/:id/pecas/:linhaId — remove a peça da OS (devolve ao estoque).
+#
+# Path:
+#   id       uuid  obrigatório  id da OS
+#   linhaId  uuid  obrigatório  id da linha de peça na OS
+DELETE {{baseUrl}}/ordens-servico/{{osId}}/pecas/{{linhaPecaId}}
+Authorization: Bearer {{token}}
+
+
+# -----------------------------------------------------------------------------
+#  FLUXO DE STATUS E AÇÕES
+# -----------------------------------------------------------------------------
+
+### Associar técnico
+# POST /ordens-servico/:id/tecnico — define/troca o técnico responsável.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body:
+#   tecnicoId  uuid  obrigatório
+POST {{baseUrl}}/ordens-servico/{{osId}}/tecnico
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "tecnicoId": "{{tecnicoId}}"
+}
+
+
+### Iniciar diagnóstico  (com orçamento: Aberta → Em diagnóstico)
+# POST /ordens-servico/:id/iniciar-diagnostico
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (opcional):
+#   tecnicoId  uuid  opcional  se informado, associa o técnico na mesma operação
+POST {{baseUrl}}/ordens-servico/{{osId}}/iniciar-diagnostico
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "tecnicoId": "{{tecnicoId}}"
+}
+
+
+### Enviar proposta  (com orçamento: Em diagnóstico → Ag. aprovação)
+# POST /ordens-servico/:id/enviar-proposta — envia o orçamento ao cliente.
+# Exige ao menos um serviço na OS. Pode ser chamada novamente para reenviar.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (opcional):
+#   canal  string  opcional  "whatsapp" | "email" | "sms" (padrão "whatsapp")
+POST {{baseUrl}}/ordens-servico/{{osId}}/enviar-proposta
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "canal": "whatsapp"
+}
+
+
+### Aprovar orçamento  (com orçamento: Ag. aprovação → Em execução)
+# POST /ordens-servico/:id/aprovar-orcamento — registra a aprovação do cliente.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (opcional):
+#   observacao  string  opcional  máx. 1000
+POST {{baseUrl}}/ordens-servico/{{osId}}/aprovar-orcamento
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "observacao": "Cliente aprovou por telefone"
+}
+
+
+### Recusar orçamento
+# POST /ordens-servico/:id/recusar-orcamento — registra a recusa do cliente.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body:
+#   motivo  string  obrigatório  3 a 1000 caracteres
+POST {{baseUrl}}/ordens-servico/{{osId}}/recusar-orcamento
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "motivo": "Valor acima do esperado"
+}
+
+
+### Iniciar execução  (sem orçamento: Aberta → Em execução)
+# POST /ordens-servico/:id/iniciar-execucao
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Sem body.
+POST {{baseUrl}}/ordens-servico/{{osId}}/iniciar-execucao
+Authorization: Bearer {{token}}
+
+
+### Iniciar manutenção  (Em execução — registra evento no histórico, não muda o status)
+# POST /ordens-servico/:id/iniciar-manutencao
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (opcional):
+#   tecnicoId  uuid  opcional  se informado, associa o técnico na mesma operação
+POST {{baseUrl}}/ordens-servico/{{osId}}/iniciar-manutencao
+Authorization: Bearer {{token}}
+
+
+### Marcar como pronto  (Em execução → Pagamento)
+# POST /ordens-servico/:id/marcar-pronto — também abre a venda da OS (tipo "O",
+# com o valor devido), devolvida em "venda" no detalhe. Pagamentos e produtos
+# vendidos junto são feitos nela (ver 09-vendas.http).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (opcional):
+#   prazoRetirada  datetime  opcional  ISO 8601, prazo para o cliente retirar
+POST {{baseUrl}}/ordens-servico/{{osId}}/marcar-pronto
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "prazoRetirada": "2030-01-20T18:00:00Z"
+}
+
+
+### Registrar pagamento  (sinal, parcial ou quitação; não muda o status)
+# POST /ordens-servico/:id/pagamentos — grava na venda da OS (criada aqui se ainda não existir).
+# Sem orçamento: OS aberta, Em execução e Pagamento. Com orçamento: após a aprovação
+# (Ag. execução, Em execução e Pagamento). Quita primeiro a parte da OS; o excedente quita os produtos.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body (perfis Admin/Atendente):
+#   pagamentos         array   obrigatório  1 a 10 formas gravadas juntas (tudo ou nada)
+#     formaPagamentoId int     obrigatório  id em tb_forma_pagamento
+#     valor            number  obrigatório  > 0; abatido do saldo (a soma não pode exceder o saldo)
+#     parcelas         int     opcional     só formas com parcelamento, até fpg_max_parcelas (padrão 1)
+#     valorRecebido    number  opcional     só formas com troco; >= valor; troco = valorRecebido - valor
+#   chaveIdempotencia  string  opcional     8 a 64 [A-Za-z0-9_-]; reenvio com a mesma chave não duplica
+#
+# Respostas: 201 registrado (detalhe da OS)
+POST {{baseUrl}}/ordens-servico/{{osId}}/pagamentos
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+  "pagamentos": [
+    { "formaPagamentoId": 1, "valor": 100.00, "valorRecebido": 150.00 },
+    { "formaPagamentoId": 2, "valor": 150.00, "parcelas": 3 }
+  ],
+  "chaveIdempotencia": "pag-20261114-0001"
+}
+
+
+### Confirmar pagamento  (Pagamento quitado → Ag. Entrega)
+# POST /ordens-servico/:id/confirmar-pagamento — conferência financeira; não grava pagamento.
+# Exige a OS e a venda da OS quitadas. Perfis Admin/Atendente.
+#
+# Sem body.
+POST {{baseUrl}}/ordens-servico/{{osId}}/confirmar-pagamento
+Authorization: Bearer {{token}}
+
+
+### Entregar OS  (Pagamento quitado → Finalizado)
+# POST /ordens-servico/:id/entregar — registra a entrega do equipamento ao cliente.
+# Exige a OS quitada E a venda da OS quitada (inclusive produtos).
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Sem body.
+POST {{baseUrl}}/ordens-servico/{{osId}}/entregar
+Authorization: Bearer {{token}}
+
+
+### Cancelar OS  (qualquer etapa não encerrada → Cancelado)
+# POST /ordens-servico/:id/cancelar — na etapa Pagamento, somente Admin pode cancelar.
+#
+# Path:
+#   id  uuid  obrigatório
+#
+# Body:
+#   motivo  string  obrigatório  3 a 1000 caracteres
+POST {{baseUrl}}/ordens-servico/{{osId}}/cancelar
+Content-Type: application/json
+Authorization: Bearer {{token}}
+
+{
+    "motivo": "Cliente desistiu"
+}

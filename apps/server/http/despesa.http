@@ -1,0 +1,71 @@
+# =============================================================================
+#  DESPESAS  —  /despesas
+# =============================================================================
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+#  A despesa registra uma saída financeira operacional do caixa/empresa,
+#  sem vínculo com fornecedor, produto ou ordem de serviço.
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJ2ZXJzYW8iOjgsImVzY29wbyI6ImNvbXBsZXRvIiwiaWF0IjoxNzkzMjIwMzY2LCJleHAiOjE3OTMzMDY3NjZ9.qM6NZ8LbYuNEJ-HmmxYyUShTXEXp9-TRx0a8sJKRpcQ
+
+# troque pelo id retornado no cadastro da despesa
+@despesaId = 00000000-0000-0000-0000-000000000000
+
+### Listar despesas
+# GET /despesas
+# Query (todos opcionais):
+#   pagina, limite (máx. 100)
+#   busca        texto livre em categoria/descrição/documento/observações
+#   categoria     filtro por categoria
+#   formaPagamentoId  int
+#   dataInicio, dataFim  data ISO (ex.: 2026-10-01)
+GET {{baseUrl}}/despesas?pagina=1&limite=20
+Authorization: Bearer {{token}}
+
+### Buscar despesa por id
+# GET /despesas/:id
+GET {{baseUrl}}/despesas/{{despesaId}}
+Authorization: Bearer {{token}}
+
+### Criar despesa
+# POST /despesas
+# Body:
+#   categoria         string  obrigatório  2 a 80 chars
+#   descricao         string  obrigatório  3 a 255 chars
+#   valor             number  obrigatório  > 0, até 2 casas decimais
+#   formaPagamentoId  int     obrigatório  forma ativa e válida
+#   dataDespesa       date    opcional     default: agora
+#   documento         string  opcional     máx. 100
+#   observacoes       string  opcional     máx. 2000
+POST {{baseUrl}}/despesas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "categoria": "Aluguel",
+  "descricao": "Pagamento do aluguel do escritório",
+  "valor": 1800.00,
+  "formaPagamentoId": 1,
+  "dataDespesa": "2026-10-28T10:00:00.000Z",
+  //"documento": "NF-2026-001",
+  "observacoes": "Cobrança mensal do espaço comercial."
+}
+
+### Atualizar despesa
+# PATCH /despesas/:id
+# Envie somente os campos que deseja alterar.
+PATCH {{baseUrl}}/despesas/{{despesaId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "categoria": "Despesas administrativas",
+  "valor": 1750.00,
+  "observacoes": "Valor ajustado conforme fechamento do mês."
+}
+
+### Excluir despesa
+# DELETE /despesas/:id
+DELETE {{baseUrl}}/despesas/{{despesaId}}
+Authorization: Bearer {{token}}

@@ -1,0 +1,124 @@
+# =============================================================================
+#  VENDAS  —  /vendas
+# =============================================================================
+#  Todas as rotas exigem token (perfis Admin ou Tecnico).
+#
+#  tipo "A" = venda avulsa (balcão), criada aqui.
+#  tipo "O" = venda que cobra uma OS, aberta automaticamente quando a OS é
+#             marcada como pronta (etapa Pagamento), já com o valor devido da
+#             OS. Aceita produtos vendidos junto e recebe os pagamentos.
+#             Não pode ser cancelada aqui (cancele a OS).
+#
+#  Venda de OS:
+#    - total = valor devido da OS + produtos - desconto (o desconto incide só
+#      sobre os produtos; o valor da OS é o aprovado/definido na OS);
+#    - os pagamentos quitam primeiro a parte da OS (atualiza o valor pago da
+#      OS e o histórico dela); o excedente quita os produtos;
+#    - a OS só é entregue com a venda inteira quitada.
+#
+#  Status: aberta → finalizada (avulsa: quando os pagamentos quitam o total; de OS: na entrega)
+#          aberta → cancelada  (somente sem pagamentos)
+#
+#  Estoque: cada produto adicionado baixa o estoque na hora (tb_movimentacao_estoque);
+#  remover o produto ou cancelar a venda devolve ao estoque.
+#  Produtos e desconto só mudam enquanto a venda está aberta e sem pagamentos (venda de OS: desde
+#  que o total não fique abaixo do já recebido).
+#  Totais: subtotal = Σ produtos; total = subtotal - desconto (desconto < subtotal).
+# =============================================================================
+
+@baseUrl = http://localhost:3333
+@token = eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI0ODI4NzJjNS03M2RhLTRkNmMtOGZjYS1jMTJhMjBhZDU2OTciLCJwZXJmaWxOb21lIjoiQWRtaW4iLCJpYXQiOjE3OTI2OTI5NzAsImV4cCI6MTc5Mjc3OTM3MH0.iEdhV0jruXnCQIqWh2Ew1Lb_jJyWZ8oWz4VIlHkH9Lk
+
+@clienteId = 81db6b7d-562d-4c05-a281-8900d2c2a1ca
+@produtoId = 7739dc04-1e5a-411e-98a0-46d92d892c9a
+
+# venda usada nas rotas abaixo (troque pelo id retornado no "Criar venda")
+@vendaId = c2b36848-5f15-47ad-9669-f0968e166cee
+# id da linha de produto dentro da venda (retornado em "produtos")
+@linhaProdutoId = 00000000-0000-4000-8000-000000000000
+
+
+### Criar venda avulsa
+# Body:
+#   clienteId      uuid    opcional  (venda de balcão pode não ter cliente)
+#   observacoes    string  opcional  máx. 5000
+#   descontoTotal  number  opcional  reais, menor que o subtotal
+#   produtos       array   opcional  padrão [], máx. 100:
+#       produtoId      uuid    obrigatório
+#       quantidade     int     obrigatório  > 0
+#       valorUnitario  number  opcional     omitido → preço de venda do produto
+POST {{baseUrl}}/vendas
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "clienteId": "{{clienteId}}",
+  "produtos": [
+    { "produtoId": "{{produtoId}}", "quantidade": 2 }
+  ]
+}
+
+### Listar vendas
+# Query: pagina, limite (máx. 100), busca (número "12"/"VD-000012" ou nome do cliente),
+#        status (aberta|finalizada|cancelada), tipo (A|O), clienteId, osId, usuarioId,
+#        dataInicio, dataFim, ordem (data_desc padrão|data_asc|numero_desc|numero_asc|total_desc|total_asc|cliente_asc|cliente_desc)
+GET {{baseUrl}}/vendas?pagina=1&limite=20
+Authorization: Bearer {{token}}
+
+### Buscar venda (detalhe com produtos, pagamentos, totais e ações)
+GET {{baseUrl}}/vendas/{{vendaId}}
+Authorization: Bearer {{token}}
+
+### Adicionar produto
+POST {{baseUrl}}/vendas/{{vendaId}}/produtos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "produtoId": "{{produtoId}}",
+  "quantidade": 1,
+  "valorUnitario": 49.90
+}
+
+### Remover produto (devolve ao estoque)
+DELETE {{baseUrl}}/vendas/{{vendaId}}/produtos/{{linhaProdutoId}}
+Authorization: Bearer {{token}}
+
+### Aplicar desconto (0 remove o desconto)
+PATCH {{baseUrl}}/vendas/{{vendaId}}/desconto
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "descontoTotal": 5.00
+}
+
+### Registrar pagamento (venda avulsa ou de OS)
+# saldo = total da venda - já recebido. Venda de OS: mesmas regras de POST /ordens-servico/:id/pagamentos.
+# Body (perfis Admin/Atendente):
+#   pagamentos         array   obrigatório  1 a 10 formas gravadas juntas (tudo ou nada)
+#     formaPagamentoId int     obrigatório  id em tb_forma_pagamento
+#     valor            number  obrigatório  > 0; abatido do saldo (a soma não pode exceder o saldo)
+#     parcelas         int     opcional     só formas com parcelamento, até fpg_max_parcelas (padrão 1)
+#     valorRecebido    number  opcional     só formas com troco; >= valor; troco = valorRecebido - valor
+#   chaveIdempotencia  string  opcional     8 a 64 [A-Za-z0-9_-]; reenvio com a mesma chave não duplica
+POST {{baseUrl}}/vendas/{{vendaId}}/pagamentos
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "pagamentos": [
+    { "formaPagamentoId": 1, "valor": 100.00, "valorRecebido": 150.00 },
+    { "formaPagamentoId": 2, "valor": 150.00, "parcelas": 3 }
+  ],
+  "chaveIdempotencia": "pag-20261114-0001"
+}
+
+### Cancelar venda (somente sem pagamentos; devolve os produtos ao estoque)
+POST {{baseUrl}}/vendas/{{vendaId}}/cancelar
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "motivo": "Cliente desistiu da compra."
+}
